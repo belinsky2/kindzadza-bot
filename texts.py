@@ -744,6 +744,8 @@ def reset_event_done(n: int) -> str:
 def admin_help() -> str:
     return (
         "🛠 <b>Команды админ-группы</b>\n\n"
+        "<b>📱 Проще всего</b>\n"
+        "/app – пульт: продажи, цены, дата, статистика на одном экране\n\n"
         "<b>🎤 Мероприятие (всё – с телефона)</b>\n"
         "/event – карточка мероприятия: посмотреть и поменять что угодно кнопками\n"
         "/new_event – новое мероприятие по шагам → «🚀 Запустить продажи»\n"
@@ -939,4 +941,40 @@ def set_unknown(key: str) -> str:
 PREVIEW_NOTE = (
     "👀 Так новые гости видят бота на /start (кнопки регистрации здесь нет – "
     "проверить целиком можно в личке с ботом)."
+)
+
+
+# ===================== МИНИ-АПП «ПУЛЬТ» =====================
+
+def panel_change_note(user, key: str) -> str:
+    f = _settings.BY_KEY[key]
+    return f"📱 {_mention(user)} в пульте: {f.label} → <b>{_settings.display(key)}</b>"
+
+
+def panel_sales_note(user, closed: bool) -> str:
+    what = "🔒 закрыл(а) продажи" if closed else "🟢 открыл(а) продажи"
+    return f"📱 {_mention(user)} в пульте {what}"
+
+
+def panel_launch_note(user) -> str:
+    return (
+        f"📱 {_mention(user)} в пульте запустил(а) продажи 🚀\n\n"
+        f"🎤 <b>{config.EVENT_TITLE}</b>\n"
+        f"📅 {config.EVENT_DATE}, начало {config.EVENT_TIME} · сбор {config.DOORS_TIME}\n"
+        f"📍 {config.EVENT_LOCATION}\n"
+        f"{price_line()}\n\n"
+        "Афиша: пришли пост с картинкой сюда и ответь на него /set_announce"
+    )
+
+
+APP_MESSAGE = (
+    "📱 <b>Пульт бота</b>\n\n"
+    "Всё управление – на одном экране: продажи, цены, дата, место, статистика.\n"
+    "Нажми кнопку ниже 👇 (сообщение удобно закрепить)"
+)
+
+APP_NOT_CONFIGURED = (
+    "📱 Пульт ещё не подключён к серверу.\n"
+    "Как включить – в инструкции docs/MINIAPP.md (один раз, ~10 минут).\n\n"
+    "Пока можно кнопками: /event"
 )

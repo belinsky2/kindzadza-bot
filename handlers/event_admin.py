@@ -134,6 +134,17 @@ async def _edit(call: CallbackQuery, text: str, markup) -> None:
         await call.message.answer(text, reply_markup=markup, disable_web_page_preview=True)
 
 
+# ---------- /app: кнопка пульта ----------
+
+@router.message(Command("app"))
+async def cmd_app(message: Message) -> None:
+    link = config.webapp_link()
+    if not (config.WEBAPP_URL and link):
+        await message.answer(texts.APP_NOT_CONFIGURED)
+        return
+    await message.answer(texts.APP_MESSAGE, reply_markup=kb.app_kb(link))
+
+
 # ---------- /cancel ----------
 
 @router.message(Command("cancel"))

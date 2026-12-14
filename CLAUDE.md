@@ -24,6 +24,8 @@
 ├── segments.py                  # сегментация A/B/C
 ├── sheets.py                    # Google Sheets (опционально)
 ├── tickets.py                   # QR-билеты
+├── webapp.py                    # мини-апп «Пульт»: aiohttp-сервер + API (проверка подписи Telegram)
+├── webapp/index.html            # интерфейс пульта (один файл, без сборки)
 ├── check_config.py              # проверка .env перед запуском
 ├── deploy.sh                    # скрипт установки на сервер
 ├── kindzadza-bot.service        # systemd unit для автозапуска
@@ -67,6 +69,8 @@
   поверх config. В `config.py` – только значения по умолчанию. Новое поле = Field в
   settings.FIELDS + ветка в settings.apply/_get.
 - Тексты НЕ должны содержать конкретный ресторан/дату/«десерты» – только через config
+- Пульт правит только поля из webapp.PANEL_KEYS (без реквизитов и картинок); каждое
+  изменение из пульта бот дублирует отчётом в админ-группу
 - Тесты работают на фиксированной TEST_EVENT из `tests/conftest.py`, не на дефолтах config
 - Тире в текстах — только en dash `–`, не em dash `—`
 - После каждого изменения запускай тесты: `python -m pytest tests/ -q`
@@ -76,5 +80,6 @@
 
 Подробно: `/home/user/kindzadza-bot/DEPLOY.md`
 Переезд на нового бота: `/home/user/kindzadza-bot/docs/NEW_BOT.md`
+Пульт (мини-апп): `/home/user/kindzadza-bot/docs/MINIAPP.md`
 Проверка конфига: `python /home/user/kindzadza-bot/check_config.py`
 Установка на сервер: `bash /home/user/kindzadza-bot/deploy.sh`

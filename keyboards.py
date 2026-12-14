@@ -193,7 +193,9 @@ def event_home_kb(closed: bool) -> InlineKeyboardMarkup:
         kb.button(text="🔒 Закрыть продажи", callback_data="ev:close")
     kb.button(text="👀 Как видят гости", callback_data="ev:preview")
     kb.button(text="🆕 Новое мероприятие", callback_data="ev:new")
-    kb.adjust(2, 2, 2, 1)
+    if config.WEBAPP_URL and config.webapp_link():
+        kb.button(text="📱 Открыть пульт", url=config.webapp_link())
+    kb.adjust(2, 2, 2, 1, 1)
     return kb.as_markup()
 
 
@@ -219,4 +221,11 @@ def wizard_finish_kb() -> InlineKeyboardMarkup:
     kb.button(text="💾 Только сохранить", callback_data="wz:save")
     kb.button(text="✖️ Отмена", callback_data="wz:cancel")
     kb.adjust(1)
+    return kb.as_markup()
+
+
+def app_kb(link: str) -> InlineKeyboardMarkup:
+    """Кнопка-ссылка на пульт: в группах Telegram разрешает только такие."""
+    kb = InlineKeyboardBuilder()
+    kb.button(text="📱 Открыть пульт", url=link)
     return kb.as_markup()

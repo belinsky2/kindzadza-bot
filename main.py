@@ -13,6 +13,7 @@ import config
 import db
 import scheduler
 import settings
+import webapp
 from handlers import admin, checkin, event_admin, registration
 
 logging.basicConfig(
@@ -34,6 +35,7 @@ async def _set_commands(bot: Bot) -> None:
     if config.ADMIN_GROUP_ID:
         await bot.set_my_commands(
             [
+                BotCommand(command="app", description="📱 Пульт: всё управление на одном экране"),
                 BotCommand(command="event", description="Мероприятие: посмотреть и изменить"),
                 BotCommand(command="new_event", description="Новое мероприятие (пошагово)"),
                 BotCommand(command="stats", description="Статистика по регистрациям"),
@@ -69,10 +71,15 @@ async def main() -> None:
     scheduler.setup_scheduler(bot)
     await _set_commands(bot)
 
+    # мини-апп «Пульт» (если задан WEBAPP_URL)
+    panel = await webapp.start(bot)
+
     log.info("Бот запущен.")
     try:
         await dp.start_polling(bot)
     finally:
+        if panel:
+            await panel.cleanup()
         await db.close_db()
         await bot.session.close()
 

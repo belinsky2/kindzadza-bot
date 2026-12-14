@@ -370,7 +370,8 @@ def parse_value(key: str, text: str | None = None, html_text: str | None = None,
     """Разобрать ответ админа для поля. Бросает InputError с понятной причиной."""
     f = BY_KEY[key]
     raw = (text or "").strip()
-    if f.clearable and raw.lower() in CLEAR_WORDS and not photo_file_id:
+    empty_clears = raw == "" and f.kind != "photo"
+    if f.clearable and (empty_clears or raw.lower() in CLEAR_WORDS) and not photo_file_id:
         return 0 if f.kind in ("price", "usdt", "int") else ""
     if f.kind == "photo":
         if not photo_file_id:
@@ -406,8 +407,13 @@ def parse_value(key: str, text: str | None = None, html_text: str | None = None,
         # реквизиты показываем в <code> – только обычный текст, экранируем
         import html
         return html.escape(raw)
-    # text / longtext: сохраняем с форматированием, которое набрал админ
-    value = (html_text or raw).strip()
+    # text / longtext: из чата – с форматированием, которое набрал админ (уже
+    # безопасный HTML); из /set и пульта – обычный текст, его экранируем.
+    if html_text is not None:
+        value = html_text.strip()
+    else:
+        import html
+        value = html.escape(raw)
     if f.kind == "text":
         value = " ".join(value.split())
     return value
@@ -444,6 +450,15 @@ def display(key: str, value=None) -> str:
     if not value:
         return "–"
     return _short(str(value))
+
+
+def plain(key: str) -> object:
+    """Значение для поля ввода в пульте: без HTML-тегов и экранирования."""
+    import html
+    value = get(key)
+    if isinstance(value, str):
+        return html.unescape(re.sub(r"<[^>]+>", "", value))
+    return value
 
 
 def _short(s: str, n: int = 60) -> str:

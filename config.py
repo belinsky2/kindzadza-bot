@@ -145,6 +145,22 @@ def door_enabled() -> bool:
 
 refresh_methods()
 
+# --- Мини-апп «Пульт» для админ-группы (необязательно) ---
+# Публичный HTTPS-адрес пульта, например https://88-99-39-12.sslip.io
+# Пусто → веб-сервер пульта не запускается (так и надо для старого бота).
+WEBAPP_URL: str = os.getenv("WEBAPP_URL", "").strip().rstrip("/")
+WEBAPP_HOST: str = os.getenv("WEBAPP_HOST", "127.0.0.1").strip()
+WEBAPP_PORT: int = _int("WEBAPP_PORT", 8080)
+# Ссылка, по которой пульт открывается из группы. Пусто → t.me/<бот>?startapp=panel
+WEBAPP_LINK: str = os.getenv("WEBAPP_LINK", "").strip()
+
+
+def webapp_link() -> str:
+    if WEBAPP_LINK:
+        return WEBAPP_LINK
+    return f"https://t.me/{BOT_USERNAME}?startapp=panel" if BOT_USERNAME else ""
+
+
 # --- Пути ---
 DB_PATH: str = os.getenv("DB_PATH", "bot.db").strip()
 CONTENT_DIR: str = os.getenv("CONTENT_DIR", "content").strip()
