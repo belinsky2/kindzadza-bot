@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Пульт бота</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-secondary-bg-color, #f1f2f6);
+    --card: var(--tg-theme-section-bg-color, var(--tg-theme-bg-color, #ffffff));
+    --text: var(--tg-theme-text-color, #15171c);
+    --hint: var(--tg-theme-hint-color, #8b8f99);
+    --accent: var(--tg-theme-button-color, #2f8fff);
+    --accent-text: var(--tg-theme-button-text-color, #ffffff);
+    --line: rgba(127, 127, 127, 0.18);
+    --ok: #26a65b;
+    --danger: #e5484d;
+    --warn-bg: rgba(255, 184, 0, 0.16);
+    --radius: 18px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body {
+    font: 17px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    padding: 14px 14px 40px;
+  }
+  .card {
+    background: var(--card); border-radius: var(--radius);
+    padding: 18px; margin-bottom: 14px;
+  }
+  .muted { color: var(--hint); }
+  .small { font-size: 14px; }
+  h2 { font-size: 15px; font-weight: 600; color: var(--hint);
+       text-transform: uppercase; letter-spacing: .04em; margin: 22px 6px 10px; }
+
+  /* --- статус продаж --- */
+  .status { display: flex; align-items: center; gap: 12px; font-size: 21px; font-weight: 700; }
+  .dot { width: 14px; height: 14px; border-radius: 50%; flex: none; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 0 5px rgba(38,166,91,.18); }
+  .dot.off { background: var(--danger); box-shadow: 0 0 0 5px rgba(229,72,77,.16); }
+  .event-line { margin: 12px 0 16px; }
+  .event-title { font-weight: 600; }
+
+  /* --- кнопки --- */
+  .btn {
+    display: block; width: 100%; border: 0; border-radius: 14px; cursor: pointer;
+    padding: 16px; font: inherit; font-weight: 700; text-align: center;
+  }
+  .btn:active { transform: scale(.98); }
+  .btn.primary { background: var(--accent); color: var(--accent-text); }
+  .btn.green { background: var(--ok); color: #fff; }
+  .btn.red { background: transparent; color: var(--danger); box-shadow: inset 0 0 0 2px var(--danger); }
+  .btn.ghost { background: transparent; color: var(--accent); font-weight: 600; }
+  .btn[disabled] { opacity: .5; }
+  .btn + .btn { margin-top: 10px; }
+
+  /* --- цифры --- */
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .tile { background: var(--card); border-radius: var(--radius); padding: 14px 16px; }
+  .tile .num { font-size: 28px; font-weight: 800; line-height: 1.1; }
+  .tile .lbl { font-size: 14px; color: var(--hint); margin-top: 4px; }
+
+  .warn { background: var(--warn-bg); border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; }
+
+  /* --- вкладки --- */
+  .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+          background: var(--card); border-radius: 16px; padding: 5px; margin: 18px 0 12px; }
+  .tab { border: 0; background: transparent; color: var(--text); border-radius: 12px;
+         padding: 11px 2px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .tab.active { background: var(--accent); color: var(--accent-text); }
+
+  /* --- строки настроек --- */
+  .list { background: var(--card); border-radius: var(--radius); overflow: hidden; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 15px 16px;
+         border-bottom: 1px solid var(--line); cursor: pointer; }
+  .row:last-child { border-bottom: 0; }
+  .row:active { background: var(--line); }
+  .row .txt { flex: 1; min-width: 0; }
+  .row .lbl { font-size: 14px; color: var(--hint); }
+  .row .val { font-weight: 600; margin-top: 2px; overflow: hidden; text-overflow: ellipsis;
+              white-space: nowrap; }
+  .row .val.empty { color: var(--hint); font-weight: 400; }
+  .row .go { color: var(--hint); font-size: 22px; }
+
+  /* переключатель */
+  .switch { position: relative; width: 54px; height: 32px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider { position: absolute; inset: 0; background: var(--line); border-radius: 32px; transition: .2s; }
+  .slider:before { content: ""; position: absolute; width: 26px; height: 26px; left: 3px; top: 3px;
+                   background: #fff; border-radius: 50%; transition: .2s; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+  .switch input:checked + .slider { background: var(--ok); }
+  .switch input:checked + .slider:before { transform: translateX(22px); }
+
+  /* --- поля ввода --- */
+  label.field { display: block; margin-bottom: 16px; }
+  label.field .lbl { font-weight: 600; margin-bottom: 6px; display: block; }
+  input, textarea {
+    width: 100%; font: inherit; font-size: 18px; color: var(--text);
+    background: var(--bg); border: 2px solid transparent; border-radius: 12px; padding: 13px 14px;
+  }
+  input:focus, textarea:focus { outline: none; border-color: var(--accent); }
+  textarea { min-height: 110px; resize: vertical; }
+  .help { font-size: 14px; color: var(--hint); margin: 6px 2px 0; }
+  .preview { font-weight: 700; color: var(--ok); margin: 6px 2px 0; }
+  .err { color: var(--danger); font-size: 15px; font-weight: 600; margin: 6px 2px 0; }
+  .field.bad input, .field.bad textarea { border-color: var(--danger); }
+
+  /* --- нижняя панель редактирования --- */
+  .shade { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; z-index: 10; }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 11; background: var(--card);
+           border-radius: 22px 22px 0 0; padding: 22px 18px calc(22px + env(safe-area-inset-bottom));
+           transform: translateY(105%); transition: transform .25s ease; max-height: 92vh; overflow-y: auto; }
+  .sheet { visibility: hidden; }
+  .sheet.open { transform: none; visibility: visible; }
+  .sheet h3 { margin: 0 0 4px; font-size: 21px; }
+  .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: -8px auto 14px; }
+
+  .toast { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(140%);
+           background: #1f2329; color: #fff; padding: 12px 20px; border-radius: 30px;
+           font-weight: 600; transition: transform .25s, opacity .25s; z-index: 20; white-space: nowrap;
+           opacity: 0; visibility: hidden; }
+  .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; visibility: visible; }
+
+  .center { text-align: center; padding: 40px 20px; }
+  .big-emoji { font-size: 56px; }
+  .steps { padding-left: 22px; margin: 10px 0 0; }
+  .steps li { margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<div id="app"><div class="center muted">Загружаю пульт…</div></div>
+
+<div class="shade" id="shade"></div>
+<div class="sheet" id="sheet"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const tg = window.Telegram && window.Telegram.WebApp;
+const INIT = (tg && tg.initData) || "";
+if (tg) { tg.ready(); tg.expand(); }
+
+// Простые пояснения к каждой настройке – чтобы было понятно без инструкции.
+const HELP = {
+  title: "Как называется вечер. Это увидят гости в анонсе.",
+  date: "В какой день мероприятие.",
+  time: "Во сколько начинается шоу.",
+  doors: "С какого времени можно приходить.",
+  location: "Где проходит. Например, название ресторана.",
+  map: "Ссылка на Google Карты, чтобы гости легко нашли место.",
+  price_vnd: "Цена билета при оплате онлайн. 0 – онлайн-оплаты нет.",
+  price_door: "Цена билета на входе. 0 – платить на месте нельзя.",
+  price_rub: "Цена в рублях. 0 – рубли не принимаем.",
+  price_usdt: "Цена в USDT. 0 – крипту не принимаем.",
+  capacity: "Сколько всего мест в зале.",
+  highlights: "Пара строк о том, что будет на вечере. Видно в анонсе и в билете.",
+  perk: "Что получает гость за оплату онлайн, кроме гарантии места. Пусто – ничего.",
+  raffle: "Каждому билету – номер для розыгрыша призов.",
+  food: "После оплаты бот предложит гостю заказать еду заранее.",
+  menu_url: "Ссылка на меню ресторана – для предзаказа еды.",
+  organizer: "Ник в Telegram, кому гости пишут с вопросами.",
+  free: "Вход бесплатный: гости просто записываются, без оплаты.",
+  brand: "Общее имя проекта. Видно, когда продажи закрыты.",
+  closed_text: "Что видят новые гости, когда продажи закрыты. Пусто – стандартный текст.",
+};
+const UNIT = { price_vnd: "₫", price_door: "₫", price_rub: "₽", price_usdt: "USDT", capacity: "мест" };
+
+let S = null;          // всё состояние с сервера
+let tab = "main";      // открытая вкладка
+let launched = false;  // показать экран «продажи запущены»
+
+// ---------- помощники ----------
+function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") n.className = v;
+    else if (k === "text") n.textContent = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (v !== null && v !== undefined && v !== false) n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false)
+    n.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  return n;
+}
+// replaceChildren без «null» на месте пустых блоков
+function put(node, ...kids) { node.replaceChildren(...kids.flat().filter(k => k !== null && k !== undefined && k !== false)); }
+function haptic(kind) {
+  try {
+    if (kind === "tap") tg.HapticFeedback.impactOccurred("light");
+    else tg.HapticFeedback.notificationOccurred(kind);
+  } catch (e) { /* не в Telegram */ }
+}
+function toast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 2200);
+}
+function ask(msg) {
+  return new Promise(res => {
+    if (tg && tg.showConfirm) tg.showConfirm(msg, ok => res(!!ok));
+    else res(window.confirm(msg));
+  });
+}
+function money(n, unit) {
+  const num = Number(n);
+  if (!num) return "выключено";
+  return num.toLocaleString("ru-RU").replace(/ /g, " ") + " " + unit;
+}
+async function api(path, body) {
+  const r = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Init-Data": INIT },
+    body: JSON.stringify(body || {}),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(data.error || "Что-то пошло не так. Попробуй ещё раз."); e.status = r.status; e.data = data; throw e; }
+  return data;
+}
+function field(key) { return S.fields.find(f => f.key === key); }
+function shownValue(f) {
+  if (f.kind === "text" || f.kind === "longtext") return f.value ? String(f.value).replace(/\s+/g, " ") : "";
+  if (["price", "usdt", "int"].includes(f.kind)) return f.value ? money(f.value, UNIT[f.key] || "") : "";
+  if (f.kind === "url") return f.value ? "🔗 ссылка есть" : "";
+  if (f.kind === "username") return f.value ? "@" + f.value : "";
+  return f.display === "–" ? "" : f.display;
+}
+
+// ---------- экран ----------
+async function load() {
+  if (!INIT) return renderMessage("📱", "Открой пульт из Telegram",
+    "Нажми кнопку «📱 Открыть пульт» в админ-группе (или напиши там /app).");
+  try { S = await api("/api/state"); render(); }
+  catch (e) {
+    if (e.status === 403) renderMessage("🔒", "Нет доступа", e.message);
+    else renderMessage("😕", "Не получилось загрузить", e.message);
+  }
+}
+
+function renderMessage(emoji, title, text) {
+  const app = document.getElementById("app");
+  put(app, el("div", { class: "card center" },
+    el("div", { class: "big-emoji", text: emoji }),
+    el("h3", { text: title }),
+    el("div", { class: "muted", text: text }),
+    el("button", { class: "btn ghost", onclick: load, text: "Попробовать ещё раз" })));
+}
+
+function render() {
+  const app = document.getElementById("app");
+  put(app, heroCard(), statsTiles(), problems(), tabsBar(),
+                      launched ? launchedCard() : (tab === "new" ? newEventForm() : settingsList(tab)),
+                      footer());
+}
+
+function heroCard() {
+  const closed = S.sales.closed, soldOut = S.sales.sold_out;
+  const statusText = closed ? "Продажи закрыты" : soldOut ? "Все билеты проданы" : "Продажи открыты";
+  return el("div", { class: "card" },
+    el("div", { class: "status" }, el("span", { class: "dot " + (closed || soldOut ? "off" : "on") }), statusText),
+    el("div", { class: "event-line" },
+      el("div", { class: "event-title", text: "🎤 " + S.event.title }),
+      el("div", { class: "muted", text: `📅 ${S.event.date}, ${S.event.time} · 📍 ${S.event.location}` })),
+    closed
+      ? el("button", { class: "btn green", onclick: () => setSales(false), text: "🟢 Открыть продажи" })
+      : el("button", { class: "btn red", onclick: () => setSales(true), text: "🔒 Закрыть продажи" }));
+}
+
+function statsTiles() {
+  const s = S.stats;
+  const tile = (num, lbl) => el("div", { class: "tile" }, el("div", { class: "num", text: num }), el("div", { class: "lbl", text: lbl }));
+  return el("div", {},
+    el("h2", { text: "Как идут продажи" }),
+    el("div", { class: "tiles" },
+      tile(s.paid.tickets, S.free ? `записались (${s.paid.people} чел.)` : `билетов оплачено (${s.paid.people} чел.)`),
+      tile(`${s.taken} / ${s.capacity}`, "мест занято"),
+      tile(s.waiting.people, "ждут проверки оплаты"),
+      tile(s.arrived, "гостей пришло")));
+}
+
+function problems() {
+  if (!S.problems.length) return null;
+  return el("div", { style: "margin-top:14px" },
+    S.problems.map(p => el("div", { class: "warn", text: "⚠️ " + p })));
+}
+
+function tabsBar() {
+  const tabs = Object.entries(S.sections).concat([["new", "🆕 Новое"]]);
+  return el("div", { class: "tabs" }, tabs.map(([key, title]) =>
+    el("button", {
+      class: "tab" + (tab === key && !launched ? " active" : ""), text: title,
+      onclick: () => { haptic("tap"); tab = key; launched = false; render(); },
+    })));
+}
+
+function settingsList(section) {
+  const rows = S.fields.filter(f => f.section === section).map(f => {
+    if (f.kind === "bool") {
+      const input = el("input", { type: "checkbox", checked: !!f.value,
+        onchange: e => saveField(f.key, e.target.checked) });
+      return el("label", { class: "row" },
+        el("div", { class: "txt" }, el("div", { class: "val", text: f.label }),
+          el("div", { class: "lbl", text: HELP[f.key] || "" })),
+        el("span", { class: "switch" }, input, el("span", { class: "slider" })));
+    }
+    const shown = shownValue(f);
+    return el("div", { class: "row", onclick: () => openEditor(f) },
+      el("div", { class: "txt" }, el("div", { class: "lbl", text: f.label }),
+        el("div", { class: "val" + (shown ? "" : " empty"), text: shown || "не задано" })),
+      el("span", { class: "go", text: "›" }));
+  });
+  return el("div", { class: "list" }, rows);
+}
+
+function footer() {
+  return el("div", { class: "card small muted", style: "margin-top:18px" },
+    "Афиша и рассылки – в чате группы: пришли пост и ответь на него ",
+    el("b", { text: "/set_announce" }), " (увидят новые гости) или ",
+    el("b", { text: "/announce" }), " (разослать всем).");
+}
+
+// ---------- ввод значения ----------
+function makeInput(f, value) {
+  const common = { id: "in-" + f.key, placeholder: f.hint || "" };
+  if (f.kind === "longtext") return el("textarea", common, value || "");
+  const typ = { date: "date", time: "time", url: "url", price: "number", usdt: "number", int: "number" }[f.kind] || "text";
+  const attrs = { ...common, type: typ, value: value ?? "" };
+  if (typ === "number") { attrs.inputmode = f.kind === "usdt" ? "decimal" : "numeric"; attrs.min = "0"; attrs.step = f.kind === "usdt" ? "0.5" : "1"; }
+  if (f.kind === "username") attrs.value = value ? "@" + value : "";
+  return el("input", attrs);
+}
+
+function fieldBlock(f, value, error, withLabel = true) {
+  const input = makeInput(f, value);
+  const preview = el("div", { class: "preview" });
+  if (["price", "usdt", "int"].includes(f.kind)) {
+    const upd = () => { preview.textContent = input.value === "" ? "" : "= " + money(input.value, UNIT[f.key] || ""); };
+    input.addEventListener("input", upd); upd();
+  }
+  return el("label", { class: "field" + (error ? " bad" : ""), "data-key": f.key },
+    withLabel ? el("span", { class: "lbl", text: f.label }) : null, input, preview,
+    HELP[f.key] ? el("div", { class: "help", text: HELP[f.key] }) : null,
+    error ? el("div", { class: "err", text: error }) : null);
+}
+
+function openEditor(f, error) {
+  haptic("tap");
+  const sheet = document.getElementById("sheet");
+  const block = fieldBlock(f, f.value, error, false);
+  const save = el("button", { class: "btn primary", text: "Сохранить", onclick: async () => {
+    save.disabled = true;
+    await saveField(f.key, document.getElementById("in-" + f.key).value, f);
+    save.disabled = false;
+  } });
+  put(sheet, el("div", { class: "grab" }), el("h3", { text: f.label }),
+    el("div", { style: "height:14px" }), block, save,
+    f.clearable ? el("button", { class: "btn ghost", text: "Убрать (оставить пустым)", onclick: () => saveField(f.key, "-", f) }) : null,
+    el("button", { class: "btn ghost", text: "Отмена", onclick: closeSheet }));
+  document.getElementById("shade").style.display = "block";
+  sheet.classList.add("open");
+  if (tg && tg.BackButton) { tg.BackButton.show(); tg.BackButton.onClick(closeSheet); }
+  setTimeout(() => { const i = document.getElementById("in-" + f.key); if (i && f.kind !== "date" && f.kind !== "time") i.focus(); }, 260);
+}
+
+function closeSheet() {
+  document.getElementById("sheet").classList.remove("open");
+  document.getElementById("shade").style.display = "none";
+  if (tg && tg.BackButton) { tg.BackButton.hide(); tg.BackButton.offClick(closeSheet); }
+}
+document.getElementById("shade").addEventListener("click", closeSheet);
+
+async function saveField(key, value, f) {
+  try {
+    const res = await api("/api/save", { key, value });
+    S = res.state; closeSheet(); render();
+    haptic("success"); toast("Сохранено ✅");
+  } catch (e) {
+    haptic("error");
+    if (f && e.status === 400) openEditor({ ...f, value }, e.message);
+    else { toast(e.message); render(); }
+  }
+}
+
+async function setSales(close) {
+  const ok = await ask(close
+    ? "Закрыть продажи? Новые гости увидят «скоро вернёмся». Купившие билеты ничего не потеряют."
+    : "Открыть продажи? Новые гости снова смогут купить билеты.");
+  if (!ok) return;
+  try {
+    S = (await api("/api/action", { action: close ? "close" : "open" })).state;
+    render(); haptic("success"); toast(close ? "Продажи закрыты 🔒" : "Продажи открыты 🟢");
+  } catch (e) { haptic("error"); toast(e.message); }
+}
+
+// ---------- новое мероприятие ----------
+let draft = null, draftErrors = {};
+function newEventForm() {
+  if (!draft) draft = Object.fromEntries(S.wizard.map(k => [k, field(k).value]));
+  const form = el("div", { class: "card" },
+    el("div", { style: "font-weight:700;font-size:19px;margin-bottom:4px", text: "🆕 Новое мероприятие" }),
+    el("div", { class: "muted small", style: "margin-bottom:18px",
+      text: "Заполни поля и нажми большую кнопку внизу. Сейчас тут данные текущего вечера – поменяй то, что нужно." }),
+    S.wizard.map(k => fieldBlock(field(k), draft[k], draftErrors[k])));
+  form.querySelectorAll("input,textarea").forEach(i =>
+    i.addEventListener("input", () => { draft[i.id.slice(3)] = i.value; }));
+  const paid = S.stats.paid.people;
+  return el("div", {}, form,
+    paid ? el("div", { class: "warn", text: `⚠️ Сейчас ${paid} чел. оплатили текущий вечер. После запуска их брони и билеты сбросятся (сами люди останутся в базе для рассылок).` }) : null,
+    el("button", { class: "btn green", style: "font-size:19px;padding:19px", text: "🚀 Запустить продажи", onclick: launch }));
+}
+
+async function launch() {
+  const values = { ...draft };
+  if (values.organizer) values.organizer = String(values.organizer);
+  const ok = await ask(`Запустить продажи на «${values.title}»? Прошлые брони сбросятся, регистрация откроется.`);
+  if (!ok) return;
+  try {
+    S = (await api("/api/action", { action: "launch", values })).state;
+    draft = null; draftErrors = {}; launched = true; render();
+    haptic("success"); window.scrollTo({ top: 0, behavior: "smooth" });
+  } catch (e) {
+    haptic("error");
+    draftErrors = (e.data && e.data.fields) || {};
+    render(); toast(e.message);
+  }
+}
+
+function launchedCard() {
+  return el("div", { class: "card" },
+    el("div", { class: "center", style: "padding:10px 0 0" }, el("div", { class: "big-emoji", text: "🚀" }),
+      el("h3", { text: "Продажи открыты!" })),
+    el("div", { class: "muted", text: "Новые гости уже видят этот вечер. Что ещё можно сделать в чате группы:" }),
+    el("ol", { class: "steps" },
+      el("li", {}, "Своя афиша: пришли пост с картинкой и ответь на него ", el("b", { text: "/set_announce" })),
+      el("li", {}, "Рассылка всем: ответь на пост ", el("b", { text: "/announce" }), " → «🧪 Только мне» → «📣 Всем»")),
+    el("button", { class: "btn primary", text: "Готово", onclick: () => { launched = false; tab = "main"; render(); } }));
+}
+
+load();
+</script>
+</body>
+</html>
