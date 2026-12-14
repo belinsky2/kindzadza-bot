@@ -14,7 +14,8 @@
 ```
 /home/user/kindzadza-bot/
 ├── main.py                      # точка входа, запуск бота
-├── config.py                    # все настройки из .env
+├── config.py                    # .env + значения мероприятия по умолчанию
+├── settings.py                  # настройки мероприятия из Telegram (хранятся в БД)
 ├── db.py                        # база данных SQLite
 ├── texts.py                     # все тексты сообщений
 ├── keyboards.py                 # кнопки
@@ -31,6 +32,7 @@
 ├── DEPLOY.md                    # инструкция по деплою на сервер
 ├── handlers/
 │   ├── admin.py                 # подтверждение оплат, /stats, посты, рассылки
+│   ├── event_admin.py           # /event, /new_event, /set, /preview – управление с телефона
 │   ├── checkin.py               # QR-сканирование на входе
 │   └── registration.py          # FSM-воронка /start
 ├── content/
@@ -58,7 +60,14 @@
 ## Важные правила кода
 
 - Все тексты сообщений — только в `/home/user/kindzadza-bot/texts.py`
-- Все настройки — только в `/home/user/kindzadza-bot/config.py` (читаются из `.env`)
+- Разовые настройки установки (токен, группа, таблица) — `.env` → `/home/user/kindzadza-bot/config.py`
+- Всё про мероприятие (название, дата, место, цены, реквизиты, QR, бонус, розыгрыш, предзаказ,
+  заглушка) — поля в `/home/user/kindzadza-bot/settings.py`. Админ меняет их из группы
+  (/event, /new_event, /set), правки хранятся в таблице meta (`s:<поле>`) и применяются
+  поверх config. В `config.py` – только значения по умолчанию. Новое поле = Field в
+  settings.FIELDS + ветка в settings.apply/_get.
+- Тексты НЕ должны содержать конкретный ресторан/дату/«десерты» – только через config
+- Тесты работают на фиксированной TEST_EVENT из `tests/conftest.py`, не на дефолтах config
 - Тире в текстах — только en dash `–`, не em dash `—`
 - После каждого изменения запускай тесты: `python -m pytest tests/ -q`
 - Коммить на ветку `claude/bot-testing-validation-CZT2j`
@@ -66,5 +75,6 @@
 ## Деплой
 
 Подробно: `/home/user/kindzadza-bot/DEPLOY.md`
+Переезд на нового бота: `/home/user/kindzadza-bot/docs/NEW_BOT.md`
 Проверка конфига: `python /home/user/kindzadza-bot/check_config.py`
 Установка на сервер: `bash /home/user/kindzadza-bot/deploy.sh`

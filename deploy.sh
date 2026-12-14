@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 #
 # Автоматическая установка бота на сервер Ubuntu.
-# Запускать ОТ root в папке /opt/kindzadza-bot:
-#   bash deploy.sh
+# Запускать ОТ root из папки бота, например:
+#   cd /opt/standup-bot && bash deploy.sh
+#
+# Папка может быть любой – имя systemd-сервиса берётся из имени папки
+# (/opt/standup-bot → сервис standup-bot). Так на одном сервере спокойно
+# живут несколько ботов, каждый со своим .env и своей базой.
 #
 # Скрипт ставит зависимости, создаёт виртуальное окружение,
 # проверяет конфиг и регистрирует systemd-сервис.
@@ -10,11 +14,11 @@
 
 set -e  # выходить при первой же ошибке
 
-APP_DIR="/opt/kindzadza-bot"
-SERVICE="kindzadza-bot"
+APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SERVICE="$(basename "$APP_DIR")"
 
 echo "=================================================="
-echo "  УСТАНОВКА KINDZADZA-BOT"
+echo "  УСТАНОВКА БОТА: $SERVICE ($APP_DIR)"
 echo "=================================================="
 
 cd "$APP_DIR"
@@ -50,7 +54,24 @@ fi
 # 5. systemd-сервис
 echo ""
 echo "[5/6] Регистрирую сервис автозапуска..."
-cp "$APP_DIR/${SERVICE}.service" "/etc/systemd/system/${SERVICE}.service"
+cat > "/etc/systemd/system/${SERVICE}.service" <<UNIT
+[Unit]
+Description=Telegram bot ${SERVICE}
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=${APP_DIR}
+ExecStart=${APP_DIR}/.venv/bin/python ${APP_DIR}/main.py
+Restart=always
+RestartSec=5
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Install]
+WantedBy=multi-user.target
+UNIT
 systemctl daemon-reload
 systemctl enable "$SERVICE"
 

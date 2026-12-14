@@ -12,7 +12,8 @@ from aiogram.types import BotCommand, BotCommandScopeChat
 import config
 import db
 import scheduler
-from handlers import admin, checkin, registration
+import settings
+from handlers import admin, checkin, event_admin, registration
 
 logging.basicConfig(
     level=logging.INFO,
@@ -25,7 +26,7 @@ async def _set_commands(bot: Bot) -> None:
     # Команды для всех пользователей (личка с ботом)
     await bot.set_my_commands([
         BotCommand(command="start", description="Начать / регистрация"),
-        BotCommand(command="status", description="Мой статус и номера розыгрыша"),
+        BotCommand(command="status", description="Мой билет и статус"),
         BotCommand(command="reset", description="Сбросить регистрацию и начать заново"),
     ])
 
@@ -33,10 +34,12 @@ async def _set_commands(bot: Bot) -> None:
     if config.ADMIN_GROUP_ID:
         await bot.set_my_commands(
             [
-                BotCommand(command="help", description="Все команды с описанием"),
+                BotCommand(command="event", description="Мероприятие: посмотреть и изменить"),
+                BotCommand(command="new_event", description="Новое мероприятие (пошагово)"),
                 BotCommand(command="stats", description="Статистика по регистрациям"),
                 BotCommand(command="guests", description="Список всех гостей"),
-                BotCommand(command="broadcast", description="Рассылка по сегментам"),
+                BotCommand(command="broadcast", description="Рассылка (ответом на пост)"),
+                BotCommand(command="help", description="Все команды с описанием"),
             ],
             scope=BotCommandScopeChat(chat_id=config.ADMIN_GROUP_ID),
         )
@@ -49,6 +52,8 @@ async def main() -> None:
         raise SystemExit("BOT_TOKEN не задан — заполни .env (см. .env.example).")
 
     await db.init_db()
+    # правки мероприятия, сделанные из Telegram, применяем поверх config.py
+    await settings.load_all()
 
     bot = Bot(
         token=config.BOT_TOKEN,
@@ -57,6 +62,7 @@ async def main() -> None:
     dp = Dispatcher()
     # admin-роутер ограничен админ-группой и подключается первым
     dp.include_router(admin.router)
+    dp.include_router(event_admin.router)
     dp.include_router(checkin.router)
     dp.include_router(registration.router)
 

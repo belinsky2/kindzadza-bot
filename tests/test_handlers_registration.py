@@ -42,7 +42,7 @@ async def test_start_new_user_no_image(fresh_db):
     state.clear.assert_awaited_once()
     bot.send_message.assert_awaited_once()
     call_text = bot.send_message.call_args[0][1]
-    assert config.BRAND_NAME in call_text
+    assert config.EVENT_TITLE in call_text
 
 
 async def test_start_new_user_with_image(fresh_db):
@@ -286,7 +286,7 @@ async def test_reset_then_start_shows_greeting(fresh_db):
         await cmd_start(msg, make_state(), cmd, bot)
 
     text = bot.send_message.call_args[0][1]
-    assert config.BRAND_NAME in text  # приветствие, не статус
+    assert config.EVENT_TITLE in text  # приветствие, не статус
 
 
 # ==================== on_register ====================
@@ -898,11 +898,12 @@ async def test_free_event_qty_registers_without_payment(fresh_db):
     state.clear.assert_awaited()
 
 
-async def test_free_event_greeting_is_show_za_stolom(fresh_db):
-    """FREE_EVENT: анонс — про «Шоу за столом», без упоминания оплаты."""
+async def test_free_event_greeting_says_free_entry(fresh_db):
+    """Бесплатный вход: анонс – название события и «вход свободный», без оплаты."""
     with patch("config.FREE_EVENT", True):
         text = texts.greeting_announce()
-    assert "Шоу за столом" in text
+    assert config.EVENT_TITLE in text
+    assert "Вход свободный" in text
     assert "оплат" not in text.lower()
 
 

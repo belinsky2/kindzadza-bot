@@ -421,6 +421,14 @@ async def get_meta(key: str) -> str | None:
     return row["value"] if row else None
 
 
+async def get_meta_prefix(prefix: str) -> dict[str, str]:
+    """Все пары key→value из meta, у которых ключ начинается с prefix."""
+    cur = await _db.execute(
+        "SELECT key, value FROM meta WHERE substr(key, 1, ?) = ?", (len(prefix), prefix)
+    )
+    return {r["key"]: r["value"] for r in await cur.fetchall()}
+
+
 async def is_broadcast_sent(key: str) -> bool:
     cur = await _db.execute("SELECT 1 FROM broadcasts_log WHERE key=?", (key,))
     return await cur.fetchone() is not None

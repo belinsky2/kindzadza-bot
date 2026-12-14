@@ -62,11 +62,12 @@ def payment_kb(sold_out: bool) -> InlineKeyboardMarkup:
             m = config.PAYMENT_METHODS[key]
             label = f"{m['label']}  ·  {config.format_amount(key, 1)}"
             kb.button(text=label, callback_data=f"pay:{key}")
-    door = config.PAYMENT_METHODS["door"]
-    kb.button(
-        text=f"{door['label']}  ·  {config.format_amount('door', 1)}",
-        callback_data="pay:door",
-    )
+    if config.door_enabled():
+        door = config.PAYMENT_METHODS["door"]
+        kb.button(
+            text=f"{door['label']}  ·  {config.format_amount('door', 1)}",
+            callback_data="pay:door",
+        )
     contact = _contact_button()
     if contact:
         kb.row(contact)
@@ -170,9 +171,52 @@ def reset_event_confirm_kb() -> InlineKeyboardMarkup:
 
 def broadcast_segment_kb() -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
+    kb.button(text="🧪 Только мне (тест)", callback_data="bc:me")
     kb.button(text="✅ Купили онлайн", callback_data="bc:paid")
     kb.button(text="❌ Не купили", callback_data="bc:unpaid")
-    kb.button(text="Все", callback_data="bc:all")
+    kb.button(text="📣 Всем", callback_data="bc:all")
     kb.button(text="Отмена", callback_data="bc:cancel")
-    kb.adjust(2, 2)
+    kb.adjust(1, 2, 1, 1)
+    return kb.as_markup()
+
+
+# ---------- Управление мероприятием с телефона (/event, /new_event) ----------
+
+def event_home_kb(closed: bool) -> InlineKeyboardMarkup:
+    import settings
+    kb = InlineKeyboardBuilder()
+    for key, title in settings.SECTIONS.items():
+        kb.button(text=title, callback_data=f"ev:sec:{key}")
+    if closed:
+        kb.button(text="🟢 Открыть продажи", callback_data="ev:open")
+    else:
+        kb.button(text="🔒 Закрыть продажи", callback_data="ev:close")
+    kb.button(text="👀 Как видят гости", callback_data="ev:preview")
+    kb.button(text="🆕 Новое мероприятие", callback_data="ev:new")
+    kb.adjust(2, 2, 2, 1)
+    return kb.as_markup()
+
+
+def event_section_kb(section: str) -> InlineKeyboardMarkup:
+    import settings
+    kb = InlineKeyboardBuilder()
+    for f in settings.FIELDS:
+        if f.section != section:
+            continue
+        if f.kind == "bool":
+            mark = "✅" if settings.get(f.key) else "⛔️"
+            kb.button(text=f"{mark} {f.label}", callback_data=f"ev:f:{f.key}")
+        else:
+            kb.button(text=f"✏️ {f.label}", callback_data=f"ev:f:{f.key}")
+    kb.button(text="⬅️ Назад", callback_data="ev:home")
+    kb.adjust(2)
+    return kb.as_markup()
+
+
+def wizard_finish_kb() -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    kb.button(text="🚀 Запустить продажи", callback_data="wz:launch")
+    kb.button(text="💾 Только сохранить", callback_data="wz:save")
+    kb.button(text="✖️ Отмена", callback_data="wz:cancel")
+    kb.adjust(1)
     return kb.as_markup()

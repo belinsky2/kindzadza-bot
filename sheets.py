@@ -64,6 +64,12 @@ STATUS_LABELS = {
 STATUS_LABELS_FREE = {**STATUS_LABELS, "confirmed_online": "зарегистрирован"}
 
 
+def reset_cache() -> None:
+    """Забыть открытые листы – после смены даты события пишем в новые листы."""
+    global _sh, _ws_all, _ws_paid
+    _sh = _ws_all = _ws_paid = None
+
+
 def _status_label(status: str | None) -> str:
     labels = STATUS_LABELS_FREE if config.FREE_EVENT else STATUS_LABELS
     return labels.get(status, status or "")

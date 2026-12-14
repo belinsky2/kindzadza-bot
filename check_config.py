@@ -69,15 +69,17 @@ def main() -> None:
         print(f"  {mark} {name}: {shown}")
 
     # --- Параметры события ---
-    print("\n[ СОБЫТИЕ ]")
-    print(f"  • Дата/время: {config.EVENT_DATE}, {config.EVENT_TIME} (двери {config.DOORS_TIME})")
+    print("\n[ СОБЫТИЕ – значения по умолчанию ]")
+    print("  (в работе мероприятие меняют из админ-группы: /event, /new_event)")
+    print(f"  • {config.EVENT_TITLE}")
+    print(f"  • Дата/время: {config.EVENT_DATE}, {config.EVENT_TIME} (сбор {config.DOORS_TIME})")
+    print(f"  • Место: {config.EVENT_LOCATION}")
     print(f"  • Таймзона: {config.TZ_NAME}")
     print(f"  • Вместимость: {config.EVENT_CAPACITY}")
-    print(f"  • Цена за билет: "
-          f"{config.format_amount('vnd')} / {config.format_amount('rub')} / "
-          f"{config.format_amount('usdt')} / на месте {config.format_amount('door')}")
-    print(f"  • Ежедневный пост в: {config.DAILY_POST_TIME}")
-    print(f"  • Напоминания: {config.REMINDER_EVE} | {config.REMINDER_DAY}")
+    prices = [f"{config.format_amount(m)}" for m in config.ONLINE_METHODS]
+    door = f" / на месте {config.format_amount('door')}" if config.door_enabled() else ""
+    print(f"  • Цена онлайн: {' / '.join(prices) or 'выкл'}{door}")
+    print(f"  • Напоминания оргам: {config.REMINDER_EVE} | {config.REMINDER_DAY}")
 
     # --- Картинки ---
     print("\n[ КАРТИНКИ ]")

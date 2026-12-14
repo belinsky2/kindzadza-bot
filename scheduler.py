@@ -1,4 +1,4 @@
-"""APScheduler: ежедневный пост-DM с персональным CTA и напоминания по сегментам."""
+"""APScheduler: синхронизация с таблицей и напоминания оргам перед мероприятием."""
 from __future__ import annotations
 
 import logging
@@ -59,6 +59,10 @@ async def publish_next_post(bot: Bot) -> dict | None:
 async def send_reminder(bot: Bot, key: str, when_label: str) -> None:
     if not config.ADMIN_GROUP_ID:
         return
+    # бот закрыт (между мероприятиями / старый бот после переезда) – не напоминаем
+    if await db.get_meta("bot_closed") == "1":
+        log.info("Бот закрыт – напоминание оргам %s пропущено.", key)
+        return
     if await db.is_broadcast_sent(key):
         log.info("Напоминание оргам %s уже отправлено — пропуск.", key)
         return
@@ -88,7 +92,13 @@ def _parse_dt(value: str) -> datetime | None:
 
 
 async def _periodic_sync() -> None:
-    """Полная перезапись Google-таблицы раз в 30 минут (страховочная синхронизация)."""
+    """Полная перезапись Google-таблицы раз в 30 минут (страховочная синхронизация).
+
+    Закрытый бот не пишет фоном: иначе старый бот после переезда затирал бы
+    лист нового мероприятия в общей таблице.
+    """
+    if await db.get_meta("bot_closed") == "1":
+        return
     regs = await db.get_all_registrations(include_new=True)
     result = await sheets.sync_all(regs)
     if result >= 0:
@@ -109,24 +119,45 @@ async def send_feedback_request(bot: Bot) -> None:
     log.info("Запрос обратной связи разослан: отправлено=%s, ошибок=%s", sent, failed)
 
 
+# Планировщик и бот запоминаем, чтобы перепланировать напоминания,
+# когда админ меняет дату мероприятия прямо из Telegram.
+_sched: AsyncIOScheduler | None = None
+_bot: Bot | None = None
+
+
+def schedule_reminders() -> None:
+    """(Пере)поставить напоминания оргам под текущую дату мероприятия.
+
+    Ключ «уже отправлено» включает дату события – поэтому на каждом новом
+    мероприятии напоминания срабатывают заново (раньше ключ был общий
+    и после первого концерта напоминания больше не приходили).
+    """
+    if _sched is None or _bot is None:
+        return
+    now = datetime.now(config.TZ)
+    iso = config.EVENT_DATE_ISO
+    for job_id, when_str, label in (
+        ("reminder_eve", config.REMINDER_EVE, "завтра"),
+        ("reminder_day", config.REMINDER_DAY, "сегодня"),
+    ):
+        if _sched.get_job(job_id):
+            _sched.remove_job(job_id)
+        run_date = _parse_dt(when_str)
+        if run_date and run_date > now:
+            _sched.add_job(send_reminder, "date", run_date=run_date,
+                           args=[_bot, f"{job_id}:{iso}", label], id=job_id,
+                           misfire_grace_time=3600)
+
+
 def setup_scheduler(bot: Bot) -> AsyncIOScheduler:
+    global _sched, _bot
     sched = AsyncIOScheduler(timezone=config.TZ)
+    _sched, _bot = sched, bot
 
     # периодическая синхронизация с Google Sheets
     sched.add_job(_periodic_sync, "interval", minutes=30, id="sheets_sync")
 
-    # напоминания
-    eve = _parse_dt(config.REMINDER_EVE)
-    if eve:
-        sched.add_job(send_reminder, "date", run_date=eve,
-                      args=[bot, "reminder_eve", "завтра"], id="reminder_eve",
-                      misfire_grace_time=3600)
-    day = _parse_dt(config.REMINDER_DAY)
-    if day:
-        sched.add_job(send_reminder, "date", run_date=day,
-                      args=[bot, "reminder_day", "сегодня"], id="reminder_day",
-                      misfire_grace_time=3600)
-
     sched.start()
+    schedule_reminders()
     log.info("Планировщик запущен (TZ=%s).", config.TZ_NAME)
     return sched

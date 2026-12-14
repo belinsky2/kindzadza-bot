@@ -14,6 +14,32 @@ import config
 import db as db_module
 
 
+# Фиксированная «тестовая» конфигурация мероприятия. Тесты не зависят от того,
+# какое мероприятие сейчас прописано в config.py по умолчанию (раньше тесты
+# ломались при каждой смене концерта).
+TEST_EVENT = {
+    "title": "Тестовый концерт",
+    "price_vnd": 200_000,
+    "price_rub": 650,
+    "price_usdt": 8,
+    "price_door": 300_000,
+    "raffle": True,
+    "food": True,
+    "perk": "участие в розыгрыше десертов 🎂",
+    "free": False,
+    "closed_text": "",
+}
+
+
+@pytest.fixture(autouse=True)
+def test_event_settings():
+    import settings
+    for key, value in TEST_EVENT.items():
+        settings.apply(key, value)
+    yield
+    settings.restore_defaults()
+
+
 @pytest.fixture
 async def fresh_db(tmp_path):
     """Чистая SQLite-БД в временной директории для каждого теста."""
@@ -43,6 +69,7 @@ def make_user(user_id: int = 100, username: str = "tester", full_name: str = "Te
     user.id = user_id
     user.username = username
     user.full_name = full_name
+    user.first_name = full_name.split()[0] if full_name else ""
     return user
 
 
@@ -57,6 +84,9 @@ def make_message(
     msg = AsyncMock()
     msg.from_user = make_user(user_id, username)
     msg.text = text
+    msg.html_text = text
+    msg.caption = None
+    msg.reply_to_message = None
     msg.photo = photo
     msg.document = document
     msg.chat = MagicMock()
@@ -78,6 +108,17 @@ def make_callback(
     call.message = make_message(user_id, username, chat_id=chat_id)
     call.answer = AsyncMock()
     return call
+
+
+def make_fsm(user_id: int = 100, chat_id: int = -100777):
+    """Настоящий FSMContext в памяти – для пошаговых сценариев (мастер, правка)."""
+    from aiogram.fsm.context import FSMContext
+    from aiogram.fsm.storage.base import StorageKey
+    from aiogram.fsm.storage.memory import MemoryStorage
+    return FSMContext(
+        storage=MemoryStorage(),
+        key=StorageKey(bot_id=1, chat_id=chat_id, user_id=user_id),
+    )
 
 
 def make_state(data: dict | None = None):

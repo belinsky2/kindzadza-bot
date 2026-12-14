@@ -82,12 +82,12 @@ async def cmd_start(message: Message, state: FSMContext, command: CommandObject,
 
     reg = await db.get_registration(user.id)
 
-    # зеркалим вход в Google Таблицу (фоном, не задерживая ответ)
-    if reg:
-        asyncio.create_task(sheets.sync_registration(reg))
-
     sold_out = await segments.is_sold_out()
     bot_closed = await db.get_meta("bot_closed") == "1"
+
+    # зеркалим вход в Google Таблицу (фоном, не задерживая ответ); закрытый бот не пишет
+    if reg and not bot_closed:
+        asyncio.create_task(sheets.sync_registration(reg))
 
     if reg and reg.get("status") in RETURNING_STATUSES:
         hint = texts.RETURNING_HINT if (not sold_out and not config.FREE_EVENT) else ""
@@ -257,7 +257,12 @@ async def on_pay(call: CallbackQuery, state: FSMContext) -> None:
         return
     await call.answer()
     method = call.data.split(":", 1)[1]
-    if method not in config.PAYMENT_METHODS:
+    # старая кнопка способа, который админ уже выключил (цена = 0)
+    enabled = config.door_enabled() if method == "door" else method in config.ONLINE_METHODS
+    if method not in config.PAYMENT_METHODS or not enabled:
+        await call.message.answer(
+            "Этот способ оплаты сейчас недоступен. Нажми /start, чтобы выбрать заново."
+        )
         return
     data = await state.get_data()
     qty = int(data.get("qty") or (reg.get("qty") if reg else None) or 1)
@@ -289,9 +294,14 @@ async def on_pay(call: CallbackQuery, state: FSMContext) -> None:
     await db.set_order(user_id, qty, method, amount, db.STATUS_AWAITING_PAYMENT)
     await state.set_state(Form.waiting_screenshot)
     await call.message.answer(texts.requisites(method, qty), reply_markup=kb.waiting_kb())
-    qr_path = config.PAYMENT_QR_IMAGE.get(method)
-    if qr_path and os.path.exists(qr_path):
-        await call.message.answer_photo(FSInputFile(qr_path))
+    # QR для оплаты: загруженный из админ-группы → файл на диске
+    qr = config.PAYMENT_QR_FILE_ID.get(method)
+    if not qr:
+        qr_path = config.PAYMENT_QR_IMAGE.get(method)
+        if qr_path and os.path.exists(qr_path):
+            qr = FSInputFile(qr_path)
+    if qr:
+        await call.message.answer_photo(qr)
 
 
 @router.callback_query(F.data == "to_online")
@@ -414,6 +424,9 @@ async def on_free_text(message: Message, bot: Bot) -> None:
         return
     # Если идёт сбор обратной связи — текст трактуем как отзыв, не как заказ еды
     if await _try_forward_feedback(message, bot):
+        return
+    if not config.FOOD_PREORDER:
+        await message.answer(texts.PAID_TEXT_HINT, reply_markup=kb.waiting_kb())
         return
     order = await db.append_food_order(message.from_user.id, text)
     reg = await db.get_registration(message.from_user.id)

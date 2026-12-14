@@ -77,15 +77,14 @@ async def on_admin_decision(call: CallbackQuery, bot: Bot) -> None:
             if config.BOT_USERNAME and reg.get("ticket_code"):
                 qr = tickets.make_qr_png(tickets.ticket_link(reg["ticket_code"]))
                 await bot.send_photo(user_id, qr, caption=texts.ticket_caption(reg))
-            # меню и просьбу о заказе шлём только при первом подтверждении.
-            # Если задан MENU_URL — ссылкой; иначе фото menu.jpg (если есть).
-            if not is_repeat:
-                if not config.MENU_URL and os.path.exists(config.MENU_IMAGE):
-                    await bot.send_photo(
-                        user_id,
-                        FSInputFile(config.MENU_IMAGE),
-                        caption=texts.menu_promo(),
-                    )
+            # меню и просьбу о заказе – только при первом подтверждении и если
+            # предзаказ еды включён. Меню: ссылка → фото из группы → файл на диске.
+            if not is_repeat and config.FOOD_PREORDER:
+                menu_photo = config.MENU_FILE_ID or (
+                    FSInputFile(config.MENU_IMAGE) if os.path.exists(config.MENU_IMAGE) else None
+                )
+                if not config.MENU_URL and menu_photo:
+                    await bot.send_photo(user_id, menu_photo, caption=texts.menu_promo())
                 else:
                     await bot.send_message(
                         user_id, texts.menu_promo(), disable_web_page_preview=True
@@ -94,7 +93,8 @@ async def on_admin_decision(call: CallbackQuery, bot: Bot) -> None:
         except Exception:
             log.exception("Не удалось уведомить пользователя %s о подтверждении", user_id)
         note = "✅ Подтвердил (докупка)" if is_repeat else "✅ Подтвердил"
-        await _mark_card(call, f"{note} {actor} · номера: {reg.get('raffle_numbers')}")
+        nums = f" · номера: {reg.get('raffle_numbers')}" if config.RAFFLE_ENABLED else ""
+        await _mark_card(call, f"{note} {actor}{nums}")
         await call.answer("Подтверждено ✅")
 
     elif action == "reject":
@@ -399,6 +399,30 @@ async def on_announce(call: CallbackQuery, bot: Bot) -> None:
 
 # ---------- /reset_event (сброс под новое мероприятие) ----------
 
+async def start_new_event() -> int:
+    """Чистый лист под новое мероприятие. Возвращает число сброшенных записей.
+
+    Гости остаются в базе (для рассылок), но их брони/билеты/заказы гасятся.
+    Старая афиша забывается – иначе новые гости увидели бы прошлое событие.
+    """
+    n = await db.reset_all_registrations()
+    # сбрасываем операционные флаги прошлого события и открываем продажи
+    for key in ("sold_out_override", "raffle_done", FEEDBACK_META_KEY, "bot_closed"):
+        await db.set_meta(key, "0")
+    # чистим списки победителей розыгрышей (по билетам + по каналам)
+    await db.delete_meta_prefix(RAFFLE_WINNERS_KEY)
+    await db.delete_meta_prefix(SOURCE_WINNERS_PREFIX)
+    # афиша прошлого события больше не показывается на /start
+    for key in ("announce_src_chat", "announce_src_msg", "announce_file_id"):
+        await db.set_meta(key, "")
+    # новые листы в Google-таблице (по дате события) + напоминания под новую дату
+    sheets.reset_cache()
+    scheduler.schedule_reminders()
+    regs = await db.get_all_registrations(include_new=True)
+    await sheets.sync_all(regs)
+    return n
+
+
 @router.message(Command("reset_event"))
 async def cmd_reset_event(message: Message) -> None:
     """Сброс всех регистраций под новое мероприятие (пользователи сохраняются)."""
@@ -417,16 +441,7 @@ async def on_reset_event(call: CallbackQuery) -> None:
         await call.message.edit_reply_markup(reply_markup=None)
         return
 
-    n = await db.reset_all_registrations()
-    # сбрасываем операционные флаги прошлого события
-    for key in ("sold_out_override", "raffle_done", FEEDBACK_META_KEY, "bot_closed"):
-        await db.set_meta(key, "0")
-    # чистим списки победителей розыгрышей (десерты + по каналам)
-    await db.delete_meta_prefix(RAFFLE_WINNERS_KEY)
-    await db.delete_meta_prefix(SOURCE_WINNERS_PREFIX)
-    # перезаписываем Google-таблицу под чистый лист
-    regs = await db.get_all_registrations(include_new=True)
-    await sheets.sync_all(regs)
+    n = await start_new_event()
     await call.answer("Готово ✅")
     await call.message.edit_reply_markup(reply_markup=None)
     await call.message.answer(texts.reset_event_done(n))
@@ -473,7 +488,7 @@ async def cmd_stats(message: Message) -> None:
 
     if config.FREE_EVENT:
         lines = [
-            "📊 <b>Статистика</b> · Шоу за столом",
+            f"📊 <b>Статистика</b> · {config.EVENT_TITLE}",
             f"✅ Зарегистрировано: <b>{reg['count']}</b> чел. · <b>{reg['qty']}</b> мест",
             f"🚪 На входе отмечено: <b>{ci_guests}</b> гостей ({ci_orders} брони)",
             f"👀 Просто зашли в бота: {new['count']}",
@@ -484,7 +499,7 @@ async def cmd_stats(message: Message) -> None:
     taken = await db.seats_taken()
     left = config.EVENT_CAPACITY - taken
     lines = [
-        "📊 <b>Статистика</b>",
+        f"📊 <b>Статистика</b> · {config.EVENT_TITLE}",
         f"Мест занято (онлайн + бронь): <b>{taken}</b> / {config.EVENT_CAPACITY}",
         f"Свободно: <b>{left}</b>",
         f"На входе отмечено: <b>{ci_guests}</b> гостей ({ci_orders} билетов)",
@@ -598,24 +613,25 @@ async def cmd_addpost(message: Message) -> None:
 
 @router.message(Command("broadcast"))
 async def cmd_broadcast(message: Message) -> None:
+    """Рассылка по сегментам. Лучше всего – ответом на готовый пост:
+    уйдёт его точная копия (текст с ссылками и форматированием, фото, видео…).
+    """
     args = message.text.split(maxsplit=1)
     text_arg = args[1].strip() if len(args) > 1 else ""
     reply = message.reply_to_message
 
     payload: dict | None = None
-    if reply and reply.photo:
-        payload = {"type": "photo", "file_id": reply.photo[-1].file_id,
-                   "caption": text_arg or reply.caption or ""}
+    if reply:
+        payload = {"type": "copy", "chat_id": message.chat.id, "message_id": reply.message_id}
     elif text_arg:
         payload = {"type": "text", "text": text_arg}
-    elif reply and reply.text:
-        payload = {"type": "text", "text": reply.text}
 
     if not payload:
         await message.answer(
             "Что разослать? Варианты:\n"
-            "• <code>/broadcast текст</code>\n"
-            "• ответом на сообщение/фото: <code>/broadcast</code>"
+            "• <b>ответом</b> на готовый пост: <code>/broadcast</code> – уйдёт точная копия "
+            "(фото, ссылки, форматирование)\n"
+            "• коротко текстом: <code>/broadcast текст</code>"
         )
         return
 
@@ -638,7 +654,9 @@ async def on_broadcast_segment(call: CallbackQuery, bot: Bot) -> None:
         return
 
     await call.answer("Рассылаю…")
-    if seg == "all":
+    if seg == "me":
+        uids = [call.from_user.id]
+    elif seg == "all":
         uids = await db.list_all_user_ids()
     elif seg == "paid":
         uids = await segments.user_ids_paid()
@@ -650,14 +668,19 @@ async def on_broadcast_segment(call: CallbackQuery, bot: Bot) -> None:
     import broadcast as bc_mod
 
     async def send_one(b: Bot, uid: int) -> None:
-        if payload["type"] == "photo":
+        if payload["type"] == "copy":
+            await b.copy_message(uid, payload["chat_id"], payload["message_id"])
+        elif payload["type"] == "photo":
             await b.send_photo(uid, payload["file_id"], caption=payload.get("caption", ""))
         else:
             await b.send_message(uid, payload["text"], disable_web_page_preview=True)
 
     sent, failed = await bc_mod.broadcast(bot, uids, send_one)
     await call.message.edit_reply_markup(reply_markup=None)
-    seg_label = {"paid": "купили онлайн", "unpaid": "не купили", "all": "все"}.get(seg, seg)
+    seg_label = {
+        "me": "только тебе (тест)", "paid": "купили онлайн",
+        "unpaid": "не купили", "all": "все",
+    }.get(seg, seg)
     await call.message.answer(
         f"Рассылка завершена ({seg_label}): отправлено {sent}, ошибок {failed}."
     )

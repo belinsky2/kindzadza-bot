@@ -1,4 +1,5 @@
-"""Конфигурация бота: читается из .env. Все значения — в одном месте."""
+"""Конфигурация бота. Разовые настройки установки – из .env; данные мероприятия –
+значения по умолчанию, которые правятся из админ-группы (см. settings.py)."""
 from __future__ import annotations
 
 import os
@@ -30,7 +31,7 @@ def _bool(name: str, default: bool) -> bool:
 BOT_TOKEN: str = os.getenv("BOT_TOKEN", "").strip()
 ADMIN_GROUP_ID: int = _int("ADMIN_GROUP_ID", 0)
 BOT_USERNAME: str = os.getenv("BOT_USERNAME", "").strip().lstrip("@")
-# Контакт для кнопки «Связаться с организатором» (без @). Задаётся в коде.
+# Контакт для кнопки «Связаться с организатором» (без @). Меняется из группы: /set organizer @ник
 ORGANIZER_USERNAME: str = "qweupvk"
 # Ник того, кому билетер пересылает заказ еды на кухню (без @).
 KITCHEN_USERNAME: str = os.getenv("KITCHEN_USERNAME", "reap_of_dea").strip().lstrip("@")
@@ -46,23 +47,45 @@ ADMIN_IDS: set[int] = {
 # --- Google Sheets (опционально; без креды — no-op) ---
 GOOGLE_CREDENTIALS_FILE: str = os.getenv("GOOGLE_CREDENTIALS_FILE", "credentials.json").strip()
 SPREADSHEET_ID: str = os.getenv("SPREADSHEET_ID", "").strip()
-# Префикс имён листов Google Sheets. Задаётся под текущее событие прямо здесь
-# (не из .env), чтобы менять мероприятие правкой кода, а не конфига на сервере.
-SHEET_TAG: str = "31.07"
+# ============================================================================
+# МЕРОПРИЯТИЕ. Ниже – значения ПО УМОЛЧАНИЮ. В работе их меняют прямо из
+# админ-группы (/new_event, /event, /set) – правки хранятся в базе и
+# применяются поверх этих значений (см. settings.py). Код трогать не нужно.
+# ============================================================================
+
+# Префикс имён листов Google Sheets – считается из даты события («22.12»).
+SHEET_TAG: str = "22.12"
 
 # --- Время / таймзона ---
 TZ_NAME: str = os.getenv("TIMEZONE", "Asia/Ho_Chi_Minh").strip()
 TZ = ZoneInfo(TZ_NAME)
 
 # --- Мероприятие ---
-# Имя шоу — используется в текстах бота (напоминания, заглушка и т.п.).
+# Бренд проекта (постоянный): «следите за анонсами «…»» в заглушке.
 BRAND_NAME: str = "Стендап в Нячанге"
-# Задаётся под текущее событие прямо здесь (не из .env): «Прожарка», 31 июля, Кинзадза.
-EVENT_DATE: str = "31 июля"
-EVENT_TIME: str = "21:00"
-DOORS_TIME: str = "20:00"
-EVENT_LOCATION: str = "Ресторан «Кинзадза», Нячанг"
-EVENT_MAP_URL: str = "https://maps.app.goo.gl/yqCCbWtx5zYamNESA"
+# Название текущего мероприятия (меняется от события к событию).
+EVENT_TITLE: str = "Благотворительный стендап-концерт"
+# Дата: источник правды – ISO; EVENT_DATE – как её показываем гостям.
+EVENT_DATE_ISO: str = "2026-12-22"
+EVENT_DATE: str = "22 декабря"
+EVENT_TIME: str = "20:00"
+DOORS_TIME: str = "19:30"
+EVENT_LOCATION: str = "Restaurant Casa Di Mare"
+EVENT_MAP_URL: str = "https://maps.app.goo.gl/mSwyxFWVgHsQsA3B8?g_st=ac"
+# Что будет на вечере – строки в анонсе и в подтверждении оплаты ('' – не показывать).
+HIGHLIGHTS: str = (
+    "🎤 Стендап, живая музыка и благотворительный аукцион\n"
+    "❤️ Все деньги с билетов – в фонды, которые помогают детям, животным "
+    "и экологии Нячанга"
+)
+# Бонус за онлайн-оплату («гарантия места + …»), '' – без бонуса.
+ONLINE_PERK: str = ""
+# Розыгрыш по номерам билетов (/raffle). Выкл – номера гостям не показываем.
+RAFFLE_ENABLED: bool = False
+# Предзаказ еды после оплаты (меню + «напиши заказ сюда»).
+FOOD_PREORDER: bool = False
+# Свой текст заглушки, когда бот закрыт (/close). '' – стандартный.
+CLOSED_TEXT: str = ""
 
 # --- Лимит мест и дефицит ---
 EVENT_CAPACITY: int = _int("EVENT_CAPACITY", 60)
@@ -70,7 +93,6 @@ SEATS_REVEAL_THRESHOLD: int = _int("SEATS_REVEAL_THRESHOLD", 15)
 MAX_TICKETS_PER_ORDER: int = _int("MAX_TICKETS_PER_ORDER", 10)
 
 # --- Режим бесплатного входа (регистрация без оплаты, только бронь места) ---
-# Задаётся прямо здесь (не из .env). «Хинкали и Вино» — платное событие → False.
 FREE_EVENT: bool = False
 
 # --- Рассылка / посты ---
@@ -78,11 +100,11 @@ DAILY_POST_TIME: str = os.getenv("DAILY_POST_TIME", "10:00").strip()  # HH:MM п
 CONFIRM_SLA: str = os.getenv("CONFIRM_SLA", "пары часов").strip()
 BROADCAST_RATE: int = _int("BROADCAST_RATE", 25)  # сообщений в секунду (лимит Telegram ~30)
 
-# --- Напоминания оргам (дата+время по TZ). Задаются под событие здесь, не из .env. ---
+# --- Напоминания оргам (дата+время по TZ) – считаются из даты события. ---
 # Бот НЕ шлёт напоминания гостям автоматически. В эти моменты он лишь пингует
 # админ-группу («пора напомнить гостям»), а рассылку орги делают вручную (/broadcast).
-REMINDER_EVE: str = "2026-07-30 20:00"  # вечер накануне
-REMINDER_DAY: str = "2026-07-31 12:00"  # днём в день концерта
+REMINDER_EVE: str = "2026-12-21 20:00"  # вечер накануне
+REMINDER_DAY: str = "2026-12-22 12:00"  # днём в день концерта
 # Кого тегать в напоминании оргам (ответственный за рассылку).
 REMINDER_MENTION: str = "@diuniverse"
 
@@ -99,15 +121,29 @@ REQUISITES = {
 }
 USDT_NETWORK: str = os.getenv("USDT_NETWORK", "TRC20").strip()
 
-# --- Способы оплаты: цена за один билет ---
+# --- Способы оплаты: цена за один билет. unit = 0 → способ выключен. ---
 PAYMENT_METHODS = {
-    "vnd": {"label": "🇻🇳 Донги", "unit": 200_000, "cur": "₫", "online": True},
-    "rub": {"label": "🇷🇺 Рубли", "unit": 650, "cur": "₽", "online": True},
-    "usdt": {"label": "🪙 Крипта (USDT)", "unit": 8, "cur": "USDT", "online": True},
-    "door": {"label": "📍 Оплата на месте", "unit": 300_000, "cur": "₫", "online": False},
+    "vnd": {"label": "🇻🇳 Донги", "unit": 150_000, "cur": "₫", "online": True},
+    "rub": {"label": "🇷🇺 Рубли", "unit": 0, "cur": "₽", "online": True},
+    "usdt": {"label": "🪙 Крипта (USDT)", "unit": 0, "cur": "USDT", "online": True},
+    "door": {"label": "📍 Оплата на месте", "unit": 150_000, "cur": "₫", "online": False},
 }
 
-ONLINE_METHODS = [k for k, v in PAYMENT_METHODS.items() if v["online"]]
+ONLINE_METHODS: list[str] = []
+
+
+def refresh_methods() -> None:
+    """Пересчитать список включённых онлайн-способов (после смены цен)."""
+    ONLINE_METHODS[:] = [
+        k for k, v in PAYMENT_METHODS.items() if v["online"] and v["unit"] > 0
+    ]
+
+
+def door_enabled() -> bool:
+    return PAYMENT_METHODS["door"]["unit"] > 0
+
+
+refresh_methods()
 
 # --- Пути ---
 DB_PATH: str = os.getenv("DB_PATH", "bot.db").strip()
@@ -125,6 +161,10 @@ PAYMENT_QR_IMAGE = {
     "vnd": PAYMENT_QR_VND,
     "usdt": PAYMENT_QR_USDT,
 }
+# QR и меню, загруженные фото прямо из админ-группы (Telegram file_id) –
+# имеют приоритет над файлами на диске.
+PAYMENT_QR_FILE_ID: dict[str, str] = {"vnd": "", "usdt": ""}
+MENU_FILE_ID: str = ""
 
 
 def format_amount(method: str, qty: int = 1) -> str:

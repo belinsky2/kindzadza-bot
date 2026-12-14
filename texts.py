@@ -3,106 +3,124 @@ from __future__ import annotations
 
 import config
 
-# ===================== АНОНС / ПРИВЕТСТВИЕ =====================
+# ===================== ОБЩИЕ КУСОЧКИ (из настроек мероприятия) =====================
+# Всё, что меняется от мероприятия к мероприятию, берётся из config – а config
+# правится из админ-группы (/event, /new_event). Ничего про конкретный
+# ресторан или вечер здесь не зашито.
 
-def greeting_closed() -> str:
-    return (
-        "Привет! 👋\n\n"
-        "Сейчас бот временно не принимает заявки.\n\n"
-        f"Мы скоро вернёмся – следите за новыми анонсами «{config.BRAND_NAME}» 🎤\n\n"
-        "📸 <a href=\"https://www.instagram.com/aram_belinsky\">Подписывайтесь на инстаграм</a>"
-    )
+def _perk_plus() -> str:
+    """« + бонус» за онлайн-оплату, если бонус задан."""
+    return f" + {config.ONLINE_PERK}" if config.ONLINE_PERK else ""
 
 
-def greeting_sold_out() -> str:
+def _map_link(label: str = "Как добраться") -> str:
+    return f"<a href=\"{config.EVENT_MAP_URL}\">{label}</a>" if config.EVENT_MAP_URL else ""
+
+
+def _highlights() -> str:
+    return f"{config.HIGHLIGHTS}\n\n" if config.HIGHLIGHTS else ""
+
+
+def price_line() -> str:
+    """Строка с ценой для анонса: «🎟 Билет 150 000 ₫» / «… онлайн · … на входе»."""
+    if config.FREE_EVENT:
+        return "🎟 Вход свободный"
+    online = config.format_amount("vnd", 1) if "vnd" in config.ONLINE_METHODS else ""
+    door = config.format_amount("door", 1) if config.door_enabled() else ""
+    if online and door:
+        if online == door:
+            return f"🎟 Билет {online}"
+        return f"🎟 Билет {online} онлайн · {door} на входе"
+    if online:
+        return f"🎟 Билет {online}"
+    if door:
+        return f"🎟 Билет {door} на входе"
+    return "🎟 Билеты – в боте"
+
+
+def _raffle_nums(reg: dict, label: str = "Номера розыгрыша") -> str:
+    nums = reg.get("raffle_numbers") or ""
+    if not config.RAFFLE_ENABLED or not nums:
+        return ""
+    pretty = ", ".join(f"№{n}" for n in nums.split(","))
+    return f"🎂 {label}: <b>{pretty}</b>\n"
+
+
+def _links_line() -> str:
     links = []
     if config.TG_LINK:
         links.append(f"<a href=\"{config.TG_LINK}\">Наш Telegram</a>")
     if config.INSTA_LINK:
         links.append(f"<a href=\"{config.INSTA_LINK}\">Instagram</a>")
-    links_line = (" · ".join(links) + "\n") if links else ""
+    return (" · ".join(links) + "\n") if links else ""
+
+
+# ===================== АНОНС / ПРИВЕТСТВИЕ =====================
+
+def greeting_closed() -> str:
+    if config.CLOSED_TEXT:
+        return config.CLOSED_TEXT
+    insta = (
+        f"\n\n📸 <a href=\"{config.INSTA_LINK}\">Подписывайтесь на инстаграм</a>"
+        if config.INSTA_LINK else ""
+    )
     return (
-        f"🎉 Все билеты проданы – спасибо за интерес к «{config.BRAND_NAME}»!\n\n"
+        "Привет! 👋\n\n"
+        "Сейчас бот временно не принимает заявки.\n\n"
+        f"Мы скоро вернёмся – следите за новыми анонсами «{config.BRAND_NAME}» 🎤"
+        f"{insta}"
+    )
+
+
+def greeting_sold_out() -> str:
+    return (
+        f"🎉 Все билеты проданы – спасибо за интерес к «{config.EVENT_TITLE}»!\n\n"
         "К сожалению, регистрация закрыта: мест больше нет.\n\n"
         f"📅 {config.EVENT_DATE}, {config.EVENT_TIME} – ждём тех, кто уже с нами!\n"
-        f"{links_line}"
+        f"{_links_line()}"
         "Следи за анонсами следующих вечеров 🥂"
     )
 
 
 def greeting_announce() -> str:
-    if config.FREE_EVENT:
-        return _greeting_announce_free()
-    return _announce_concert()
+    """Анонс на /start, если админ не сохранил свой пост через /set_announce.
+
+    Собирается из настроек мероприятия – всегда актуален.
+    """
+    map_line = f"\n🗺 {_map_link()}" if config.EVENT_MAP_URL else ""
+    perk = ""
+    if not config.FREE_EVENT and config.ONLINE_PERK:
+        perk = f"💳 Оплати онлайн – гарантия места{_perk_plus()}.\n"
+    return (
+        f"🎤 <b>{config.EVENT_TITLE}</b>\n\n"
+        f"{_highlights()}"
+        f"📅 <b>{config.EVENT_DATE}</b>, начало в {config.EVENT_TIME} "
+        f"(сбор гостей с {config.DOORS_TIME})\n"
+        f"📍 {config.EVENT_LOCATION}{map_line}\n"
+        f"{price_line()}\n"
+        f"{perk}"
+        "\n👇 Регистрируйся – мест немного!"
+    )
 
 
 def announce_broadcast() -> str:
-    """Текст для рассылки анонса всем пользователям (/announce). Тот же, что на /start."""
-    return _announce_concert()
-
-
-def _announce_concert() -> str:
-    """Запасное приветствие на /start (если не задан пост через /set_announce).
-
-    Собирается из config, поэтому автоматически верно под текущее событие.
-    """
-    map_line = (
-        f"\n🗺 <a href=\"{config.EVENT_MAP_URL}\">Как добраться</a>"
-        if config.EVENT_MAP_URL else ""
-    )
-    online = config.format_amount("vnd", 1)
-    door = config.format_amount("door", 1)
-    return (
-        f"🎤 <b>{config.BRAND_NAME}</b>\n\n"
-        "Вечер живого юмора: стендап на русском в центре Нячанга.\n\n"
-        f"📅 <b>{config.EVENT_DATE}</b>, начало в {config.EVENT_TIME} "
-        f"(сбор гостей с {config.DOORS_TIME})\n"
-        f"📍 {config.EVENT_LOCATION}{map_line}\n\n"
-        f"💵 Билеты: {online} онлайн · {door} на входе\n"
-        "📸 Работает фотограф · после концерта – DJ и афтепати.\n"
-        "🎂 Оплати онлайн – гарантируешь место и участвуешь в розыгрыше десертов.\n\n"
-        "👇 Регистрируйся – мест немного!"
-    )
-
-
-# Реквизиты мероприятия «Шоу за столом» (захардкожены — событие разовое).
-_SHOW_VENUE = (
-    "<a href=\"https://maps.app.goo.gl/wF9vGJBekaXh2tYv6\">"
-    "Грузинский ресторан Kinzadza</a>"
-)
-
-
-def _greeting_announce_free() -> str:
-    """Анонс бесплатного мероприятия «Шоу за столом» (FREE_EVENT)."""
-    return (
-        "Привет! 👋\n\n"
-        "На днях собрались с комиками, посидели, поболтали и так душевно поржали, "
-        "что захотелось разделить эту атмосферу с вами.\n"
-        "Мы запустили 🎤 <b>«Шоу за столом»</b> в ресторане «Кинзадза» и приглашаем вас "
-        "на пилотный выпуск.\n\n"
-        "Без сцены и пафоса. Просто хороший вечер в кругу своих: истории, шутки, "
-        "разговоры, темы из зала и живое общение за одним столом. 🍷🍽\n\n"
-        f"📍 {_SHOW_VENUE}\n"
-        "📆 Дата: 27 июня – суббота\n"
-        "🕖 Сбор гостей – 19:00\n"
-        "🎤 Начало – 20:00\n"
-        "🎟 Вход свободный – за донат 💵\n\n"
-        "👇 Регистрируйся – мест всё также немного!"
-    )
+    """Запасной текст для /announce без ответа на пост. Тот же, что на /start."""
+    return greeting_announce()
 
 
 def registered_free(reg: dict) -> str:
-    """Подтверждение брони на бесплатном мероприятии (FREE_EVENT)."""
+    """Подтверждение брони на бесплатном мероприятии (режим «Бесплатный вход»)."""
+    map_line = f" – {_map_link('карта')}" if config.EVENT_MAP_URL else ""
     return (
-        "🎉 Готово – ты в списке гостей «Шоу за столом»!\n\n"
+        f"🎉 Готово – ты в списке гостей «{config.EVENT_TITLE}»!\n\n"
         f"👤 Имя: <b>{reg.get('name', '–')}</b>\n"
         f"🎟 Мест: <b>{reg.get('qty', 1)}</b>\n\n"
-        "📆 27 июня – суббота\n"
-        "🕖 Сбор гостей – 19:00, начало – 20:00\n"
-        f"📍 {_SHOW_VENUE}\n"
-        "🎟 Вход свободный – за донат 💵\n\n"
+        f"📅 {config.EVENT_DATE}, начало {config.EVENT_TIME} "
+        f"(сбор гостей с {config.DOORS_TIME})\n"
+        f"📍 {config.EVENT_LOCATION}{map_line}\n"
+        "🎟 Вход свободный\n\n"
         "🎫 Твой QR-билет – следующим сообщением. Покажи его на входе.\n"
-        "Приходи к 19:00 в эту субботу – будет тепло и весело 🥂"
+        "Ждём тебя 🥂"
     )
 
 
@@ -133,11 +151,9 @@ QTY_BAD = "Нужно число от 1 до {max}. Попробуй ещё ра
 def payment_choice(qty: int, scarcity: str | None, sold_out: bool) -> str:
     head = f"🎟 Билетов: <b>{qty}</b>\n\n"
     if not sold_out:
-        head += (
-            "💳 Оплати <b>онлайн</b> – гарантируешь место и участвуешь в "
-            "розыгрыше десертов 🎂.\n"
-            "📍 Без онлайн-оплаты место за тобой не закрепляется.\n"
-        )
+        head += f"💳 Оплати <b>онлайн</b> – гарантия места{_perk_plus()}.\n"
+        if config.door_enabled():
+            head += "📍 Без онлайн-оплаты место за тобой не закрепляется.\n"
     if scarcity:
         head += f"\n{scarcity}\n"
     if sold_out:
@@ -158,7 +174,7 @@ def requisites(method: str, qty: int) -> str:
     return (
         f"К оплате: <b>{amount}</b>{per_ticket}\n\n"
         f"Реквизиты:\n<code>{req}</code>{net}\n\n"
-        "🎂 Оплата онлайн = гарантия места + участие в розыгрыше десертов.\n\n"
+        f"✅ Онлайн-оплата = гарантия места{_perk_plus()}.\n\n"
         "После оплаты пришли сюда <b>скрин</b> – место сразу закрепим за тобой."
     )
 
@@ -167,7 +183,7 @@ def screenshot_received() -> str:
     return (
         "Спасибо! Место за тобой <b>закреплено</b> ✅\n\n"
         f"Проверим оплату в течение {config.CONFIRM_SLA} – "
-        "после этого пришлём номера розыгрыша и QR-билет.\n\n"
+        f"после этого пришлём {'номера розыгрыша и ' if config.RAFFLE_ENABLED else ''}QR-билет.\n\n"
         "Есть вопросы? Напиши организатору – кнопка ниже."
     )
 
@@ -182,53 +198,43 @@ def door_registered(qty: int) -> str:
     per_ticket = f" ({qty} × {unit})" if qty > 1 else ""
     return (
         f"📍 Записал! Оплата на месте: {qty} билет(ов), <b>{amount}</b>{per_ticket}.\n\n"
-        "Ещё раз напомню, что место не гарантировано. При аншлаге онлайн-гости "
-        "заходят первыми и участвуют в розыгрыше десертов.\n\n"
+        "Ещё раз напомню, что место не гарантировано: при аншлаге первыми "
+        "заходят те, кто оплатил онлайн.\n"
+        f"Онлайн-оплата = гарантия места{_perk_plus()}.\n\n"
         "💳 Гарантируй место – оплати онлайн 👇"
     )
 
 
 def confirmed(reg: dict) -> str:
-    nums = reg.get("raffle_numbers") or ""
-    nums_line = ""
-    if nums:
-        pretty = ", ".join(f"№{n}" for n in nums.split(","))
-        nums_line = f"🎂 Номера розыгрыша десертов: <b>{pretty}</b>\n"
-    map_line = f" – <a href=\"{config.EVENT_MAP_URL}\">карта</a>" if config.EVENT_MAP_URL else ""
-    links = []
-    if config.TG_LINK:
-        links.append(f"<a href=\"{config.TG_LINK}\">Наш Telegram</a>")
-    if config.INSTA_LINK:
-        links.append(f"<a href=\"{config.INSTA_LINK}\">Instagram</a>")
-    links_line = (" · ".join(links) + "\n") if links else ""
+    map_line = f" – {_map_link('карта')}" if config.EVENT_MAP_URL else ""
+    food = " – выберешь место и успеешь сделать заказ" if config.FOOD_PREORDER else ""
     return (
         "🎉 Оплата подтверждена – спасибо, ты с нами!\n\n"
-        "Благодарим за поддержку 🙏 Тебя ждёт вечер живого юмора, "
-        "тёплая атмосфера и отличная компания.\n\n"
+        f"🎤 <b>{config.EVENT_TITLE}</b>\n"
         f"📅 {config.EVENT_DATE}, начало {config.EVENT_TIME}\n"
         f"📍 {config.EVENT_LOCATION}{map_line}\n"
         f"🎟 Билетов: <b>{reg.get('qty', 1)}</b>\n"
-        f"{nums_line}"
-        f"🚪 Приходи к {config.DOORS_TIME} – выберешь место и успеешь сделать заказ.\n"
-        "📸 На вечере вас встретит профессиональный фотограф.\n"
-        f"{links_line}"
-        "\n🎫 QR-билет – следующим сообщением. Закрепи его, чтобы потом не искать!\n\n"
-        "Ждём тебя – будет душевно и весело 🥂"
+        f"{_raffle_nums(reg, 'Номера розыгрыша')}"
+        f"🚪 Приходи к {config.DOORS_TIME}{food}.\n\n"
+        f"{_highlights()}"
+        f"{_links_line()}"
+        "🎫 QR-билет – следующим сообщением. Закрепи его, чтобы потом не искать!\n\n"
+        "Ждём тебя 🥂"
     )
 
 
 def order_updated(reg: dict) -> str:
     """Сообщение при докупке: гость уже был подтверждён, добавил ещё билеты."""
-    nums = reg.get("raffle_numbers") or ""
-    pretty = ", ".join(f"№{n}" for n in nums.split(",")) if nums else "–"
+    nums = _raffle_nums(reg, "Номера розыгрыша")
+    if nums:
+        nums += "(прежние номера остаются в силе – добавились новые)\n"
     return (
         "🎉 Заказ обновлён – спасибо за поддержку!\n\n"
         f"🎟 Теперь у тебя билетов: <b>{reg.get('qty', 1)}</b>\n"
-        f"🎂 Номера розыгрыша десертов: <b>{pretty}</b>\n"
-        "(прежние номера остаются в силе – добавились новые)\n\n"
+        f"{nums}\n"
         "🎫 Обновлённый QR-билет – следующим сообщением. Он один на всю компанию, "
         f"покажи его на входе. Приходи к {config.DOORS_TIME}.\n\n"
-        "Ждём тебя – будет душевно и весело 🥂"
+        "Ждём тебя 🥂"
     )
 
 
@@ -248,17 +254,20 @@ def status_view(reg: dict | None) -> str:
     status = reg["status"]
     qty = reg.get("qty", 1)
     if status == "confirmed_online":
+        when = (
+            f"📅 {config.EVENT_DATE}, начало {config.EVENT_TIME} "
+            f"(сбор с {config.DOORS_TIME})\n📍 {config.EVENT_LOCATION}\n"
+        )
         if config.FREE_EVENT:
             return (
-                f"✅ Ты зарегистрирован на «Шоу за столом». Мест: <b>{qty}</b>.\n"
-                "📆 27 июня – суббота, сбор гостей 19:00.\n"
+                f"✅ Ты зарегистрирован на «{config.EVENT_TITLE}». Мест: <b>{qty}</b>.\n"
+                f"{when}"
                 "Покажи свой QR на входе. Ждём тебя 🥂"
             )
-        nums = reg.get("raffle_numbers") or ""
-        pretty = ", ".join(f"№{n}" for n in nums.split(",")) if nums else "–"
         return (
             f"✅ Оплата подтверждена. Билетов: <b>{qty}</b>.\n"
-            f"🎂 Номера розыгрыша: <b>{pretty}</b>.\n"
+            f"{_raffle_nums(reg)}"
+            f"{when}"
             "Ждём тебя 🥂"
         )
     if status == "awaiting_confirmation":
@@ -319,7 +328,7 @@ def _source_line(reg: dict) -> str:
 def admin_card_free(reg: dict) -> str:
     uname = f"@{reg['username']}" if reg.get("username") else "(нет ника)"
     return (
-        "🎟 <b>Новая регистрация</b> · Шоу за столом\n\n"
+        f"🎟 <b>Новая регистрация</b> · {config.EVENT_TITLE}\n\n"
         f"👤 {reg.get('name', '–')} ({uname})\n"
         f"🪑 Мест: <b>{reg.get('qty', 1)}</b>\n"
         f"{_source_line(reg)}"
@@ -453,42 +462,12 @@ def admin_reminder_nudge(when: str, paid: int, total_users: int) -> str:
     """Пинг в админ-группу: пора вручную напомнить гостям (бот сам не рассылает)."""
     return (
         "🔔 <b>Напоминание оргам</b>\n\n"
-        f"{when.capitalize()} концерт «{config.BRAND_NAME}» – "
+        f"{when.capitalize()} – «{config.EVENT_TITLE}», "
         f"{config.EVENT_DATE}, начало {config.EVENT_TIME} (сбор {config.DOORS_TIME}).\n\n"
         f"✅ Оплатили онлайн: <b>{paid}</b> · 👥 всего в боте: <b>{total_users}</b>\n\n"
         "Пора напомнить гостям! Сделай рассылку вручную через /broadcast "
         "(например, по сегменту «Не купили» – для дожима).\n\n"
         f"{config.REMINDER_MENTION}, рассылка на тебе 🙌"
-    )
-
-
-# ----- Тексты рассылок по сегментам (для ручного /broadcast, если нужно) -----
-
-def reminder_paid(when: str) -> str:
-    map_line = f"\n🗺 <a href=\"{config.EVENT_MAP_URL}\">Карта</a>" if config.EVENT_MAP_URL else ""
-    return (
-        f"🎤 Привет! {when} ждём тебя на «{config.BRAND_NAME}».\n\n"
-        f"📅 {config.EVENT_DATE}, начало {config.EVENT_TIME} (двери {config.DOORS_TIME})\n"
-        f"📍 {config.EVENT_LOCATION}{map_line}\n\n"
-        "Будет тепло, весело и вкусно. До встречи 🥂"
-    )
-
-
-def reminder_door(when: str) -> str:
-    return (
-        f"🎤 {when} – «{config.BRAND_NAME}»! Ты записан на оплату на месте.\n\n"
-        f"📅 {config.EVENT_DATE}, начало {config.EVENT_TIME} (двери {config.DOORS_TIME})\n"
-        f"📍 {config.EVENT_LOCATION}\n\n"
-        "⚠️ Место не гарантировано. Можешь ещё успеть оплатить онлайн –\n"
-        "гарантируй место и участвуй в розыгрыше десертов 👉 /start"
-    )
-
-
-def reminder_not_paid(when: str) -> str:
-    return (
-        f"🎤 {when} – «{config.BRAND_NAME}»!\n"
-        "Места ещё есть, но заканчиваются. Оплати онлайн –\n"
-        "гарантируй место и участвуй в розыгрыше десертов 🎂 👉 /start"
     )
 
 
@@ -534,14 +513,14 @@ def guests_list(regs: list[dict]) -> list[str]:
         name = r.get("name") or "–"
         uname = f" @{r['username']}" if r.get("username") else ""
         qty = r.get("qty") or 1
-        nums = r.get("raffle_numbers") or ""
+        nums = (r.get("raffle_numbers") or "") if config.RAFFLE_ENABLED else ""
         nums_str = f" · №{nums}" if nums else ""
         checkin = " ✔️" if r.get("checked_in_at") else ""
         if config.FREE_EVENT and r["status"] == "confirmed_online":
             status_str = "записан"
         else:
             status_str = _STATUS_SHORT.get(r["status"], r["status"])
-        lines.append(f"{icon} {name}{uname} — {qty} {unit} · {status_str}{nums_str}{checkin}")
+        lines.append(f"{icon} {name}{uname} – {qty} {unit} · {status_str}{nums_str}{checkin}")
     pages, current = [], header
     for line in lines:
         if len(current) + len(line) + 1 > 4000:
@@ -607,53 +586,43 @@ def kitchen_send_failed() -> str:
     )
 
 
-# ===================== РОЗЫГРЫШ ДЕСЕРТОВ =====================
+# ===================== РОЗЫГРЫШ ПО НОМЕРАМ БИЛЕТОВ =====================
 
 def raffle_winner(reg: dict, winning_number: int) -> str:
     return (
-        f"🎉 Поздравляем! Твой номер <b>№{winning_number}</b> выиграл!\n\n"
-        "Ты получаешь десерт на сегодняшнем вечере 🎂\n"
-        "Просто покажи это сообщение официанту – и он принесёт твой десерт.\n\n"
+        f"🎉 Поздравляем! Твой номер <b>№{winning_number}</b> выиграл в розыгрыше!\n\n"
+        "Покажи это сообщение организатору на вечере – и получишь свой приз 🎁\n\n"
         "Приятного вечера! 🥂"
     )
 
 
-def raffle_no_win() -> str:
-    return (
-        "В этот раз удача улыбнулась другим – но ты точно не останешься без сладкого! 😊\n\n"
-        "В меню есть потрясающие десерты – например, <b>Лимонное Брюле</b> – просто пушка! 🍋\n"
-        "Закажи у официанта – оно того стоит.\n\n"
-        "Спасибо, что ты с нами! 🥂"
-    )
-
-
 def raffle_admin_preview(eligible_guests: int, pool_numbers: int, already_won: int) -> str:
-    won_line = f"🎂 Уже разыграно десертов: <b>{already_won}</b>\n" if already_won else ""
+    won_line = f"🎁 Уже разыграно призов: <b>{already_won}</b>\n" if already_won else ""
     return (
-        "🎂 <b>Розыгрыш десерта</b> · 1 победитель за запуск\n\n"
+        "🎁 <b>Розыгрыш</b> · 1 победитель за запуск\n\n"
         f"{won_line}"
         f"Участников осталось: <b>{eligible_guests}</b> · номеров в пуле: <b>{pool_numbers}</b>\n"
         "(у гостя с 2 билетами – 2 шанса; прошлые победители исключены)\n\n"
         "Нажми кнопку – бот выберет <b>1</b> победителя. "
-        "Хочешь разыграть несколько десертов – запусти /raffle столько же раз."
+        "Нужно несколько призов – запусти /raffle столько же раз."
     )
 
 
 def raffle_one_result(reg: dict, num: int, total_won: int) -> str:
     uname = f" @{reg['username']}" if reg.get("username") else ""
     return (
-        f"🎉 <b>Победитель десерта №{total_won}</b>\n\n"
+        f"🎉 <b>Победитель приза №{total_won}</b>\n\n"
         f"🥇 №{num} – {reg.get('name', '–')}{uname}\n"
         f"🆔 <code>{reg['user_id']}</code>\n\n"
-        "Поздравление отправлено победителю в личку 🎂\n"
-        "▶️ Запусти /raffle ещё раз, чтобы разыграть следующий десерт."
+        "Поздравление отправлено победителю в личку 🎁\n"
+        "▶️ Запусти /raffle ещё раз, чтобы разыграть следующий приз."
     )
 
 
 def raffle_none_left(already_won: int) -> str:
     if already_won:
         return (
-            f"🎂 Все участники уже разыграны (десертов выдано: <b>{already_won}</b>).\n"
+            f"🎁 Все участники уже разыграны (призов выдано: <b>{already_won}</b>).\n"
             "Новых победителей среди оплативших онлайн не осталось."
         )
     return "Пока некому разыгрывать: нет оплативших онлайн с номерами розыгрыша."
@@ -735,7 +704,13 @@ def source_raffle_result(winner: dict, tag: str, pool_total: int, total_won: int
 
 
 # Подсказка на свободный текст от незарегистрированных/не оплативших
-FREE_TEXT_HINT = "Чтобы зарегистрироваться на концерт, нажми /start 👇"
+FREE_TEXT_HINT = "Чтобы зарегистрироваться, нажми /start 👇"
+
+# Ответ гостю с билетом на свободный текст, когда предзаказ еды выключен
+PAID_TEXT_HINT = (
+    "Ты уже в списке гостей ✅ Твой билет – /status.\n"
+    "Есть вопрос – напиши организатору, кнопка ниже 👇"
+)
 
 
 # ===================== АНОНС-РАССЫЛКА / СБРОС СОБЫТИЯ =====================
@@ -769,44 +744,199 @@ def reset_event_done(n: int) -> str:
 def admin_help() -> str:
     return (
         "🛠 <b>Команды админ-группы</b>\n\n"
+        "<b>🎤 Мероприятие (всё – с телефона)</b>\n"
+        "/event – карточка мероприятия: посмотреть и поменять что угодно кнопками\n"
+        "/new_event – новое мероприятие по шагам → «🚀 Запустить продажи»\n"
+        "/set – быстрая правка одной строкой: <code>/set price_vnd 150к</code>\n"
+        "/preview – как новые гости видят бота\n"
+        "/cancel – выйти из ввода\n\n"
         "<b>📊 Гости и статистика</b>\n"
         "/stats – сводка по регистрациям\n"
         "/sources – каналы привлечения (флаер, инста…)\n"
         "/guests – список всех гостей\n"
         "/sync_sheets – выгрузить всех в Google Таблицу\n\n"
-        "<b>📣 Анонс и рассылки</b>\n"
-        "/set_announce – запомнить афишу (ответом на фото)\n"
-        "/announce – разослать анонс всем пользователям\n"
-        "/broadcast – рассылка по сегментам (текст или ответом на сообщение)\n\n"
-        "<b>📝 Посты</b>\n"
-        "/addpost – добавить пост в очередь (текст или ответом на фото)\n"
-        "/post_now – опубликовать следующий пост из очереди\n\n"
-        "<b>🎛 Управление событием</b>\n"
-        "/close – закрыть бота для новых гостей («скоро вернёмся»)\n"
-        "/open – снова открыть бота\n"
-        "/soldout – включить солд-аут · /soldout off – выключить\n"
-        "/reset_event – сброс всех регистраций под новое мероприятие\n\n"
+        "<b>📣 Анонс и рассылки</b> (отвечай командой на готовый пост)\n"
+        "/set_announce – этот пост увидят новые гости на /start\n"
+        "/announce – разослать пост + кнопка регистрации\n"
+        "/broadcast – разослать пост по сегментам (без кнопки)\n\n"
+        "<b>🎛 Продажи</b>\n"
+        "/close · /open – закрыть / открыть бота для новых\n"
+        "/soldout · /soldout off – солд-аут вкл / выкл\n"
+        "/reset_event – сбросить брони под новое мероприятие\n\n"
         "<b>🎟 Гости и билеты</b>\n"
         "/refund &lt;user_id|@username&gt; – вернуть билет\n"
-        "/raffle – розыгрыш десерта: 1 победитель за запуск (запускай сколько нужно)\n"
-        "/source_raffle &lt;метка&gt; – розыгрыш по каналу: 1 победитель за запуск (напр. flyer)\n\n"
+        "/raffle – розыгрыш по билетам: 1 победитель за запуск\n"
+        "/source_raffle &lt;метка&gt; – розыгрыш по каналу (напр. flyer)\n\n"
         "<b>💬 Обратная связь</b>\n"
         "/feedback – разослать запрос отзыва · /feedback_off – остановить\n\n"
-        "/help – показать этот список"
+        "<b>📝 Очередь постов</b>: /addpost · /post_now"
     )
 
 
-def post_cta(segment: str | None, scarcity: str | None) -> str:
-    sc = f"\n{scarcity}" if scarcity else ""
-    if segment == "C":  # оплатили онлайн
-        return "\n\n–––\n🎤 Скоро увидимся! Если захочешь взять ещё билеты – /start"
-    if segment == "B":  # оплата на месте
-        return (
-            "\n\n–––\n📍 Ты пока на оплате на месте. Гарантируй место онлайн и участвуй "
-            f"в розыгрыше десертов 🎂 👉 /start{sc}"
-        )
-    # сегмент A и все остальные (новые/не оплатившие)
+# ===================== УПРАВЛЕНИЕ МЕРОПРИЯТИЕМ С ТЕЛЕФОНА =====================
+# /event – карточка с кнопками, /new_event – пошаговый мастер, /set – быстрая правка.
+
+import html as _html  # noqa: E402
+
+import settings as _settings  # noqa: E402
+
+
+def _mention(user) -> str:
+    name = _html.escape(user.first_name or user.username or "админ")
+    return f"<a href=\"tg://user?id={user.id}\">{name}</a>"
+
+
+def _prices_summary(values: dict | None = None) -> str:
+    def val(k):
+        return _settings.display(k, values.get(k) if values and k in values else None)
+    lines = [f"💵 Онлайн: <b>{val('price_vnd')}</b> · на входе: <b>{val('price_door')}</b>"]
+    extra = []
+    for k, label in (("price_rub", "₽"), ("price_usdt", "USDT")):
+        v = values.get(k) if values and k in values else _settings.get(k)
+        if v:
+            extra.append(f"{label}: {val(k)}")
+    if extra:
+        lines.append("💱 Также: " + " · ".join(extra))
+    return "\n".join(lines)
+
+
+def event_card(status_line: str, taken: int, problems: list[str]) -> str:
+    map_part = f" · {_map_link('карта')}" if config.EVENT_MAP_URL else ""
+    warn = ""
+    if problems:
+        warn = "\n" + "\n".join(f"⚠️ {p}" for p in problems) + "\n"
+    price = "🎟 Вход свободный" if config.FREE_EVENT else _prices_summary()
     return (
-        "\n\n–––\n👉 Успей зарегистрироваться и оплатить онлайн: гарантируешь место "
-        f"и участвуешь в розыгрыше десертов 🎂 /start{sc}"
+        f"🎤 <b>{config.EVENT_TITLE}</b>\n\n"
+        f"📅 {config.EVENT_DATE}, начало {config.EVENT_TIME} · сбор {config.DOORS_TIME}\n"
+        f"📍 {config.EVENT_LOCATION}{map_part}\n"
+        f"{price}\n"
+        f"🪑 Мест: {config.EVENT_CAPACITY} · занято: {taken}\n\n"
+        f"{status_line}\n"
+        f"{warn}\n"
+        "Что изменить? Нажми раздел 👇"
     )
+
+
+def event_status_line(closed: bool, sold_out: bool) -> str:
+    if closed:
+        return "🔒 Продажи закрыты – новые видят заглушку"
+    if sold_out:
+        return "🚫 Солд-аут – новые видят «билеты проданы»"
+    return "🟢 Продажи открыты"
+
+
+def event_section(section: str) -> str:
+    lines = [f"<b>{_settings.SECTIONS[section]}</b>", ""]
+    for f in _settings.FIELDS:
+        if f.section == section:
+            lines.append(f"• {f.label}: <b>{_settings.display(f.key)}</b>")
+    lines.append("")
+    lines.append("Нажми, что изменить 👇")
+    return "\n".join(lines)
+
+
+def edit_prompt(user, key: str) -> str:
+    f = _settings.BY_KEY[key]
+    hint = f"\nПример: <i>{_html.escape(f.hint)}</i>" if f.hint else ""
+    clear = "\n«-» – очистить." if f.clearable else ""
+    what = "Пришли <b>картинку</b>" if f.kind == "photo" else "Напиши новое значение"
+    return (
+        f"{_mention(user)}, ✏️ <b>{f.label}</b>\n"
+        f"Сейчас: {_settings.display(key)}{hint}\n\n"
+        f"{what} <b>ответом</b> на это сообщение.{clear}\n"
+        "/cancel – отмена."
+    )
+
+
+def edit_saved(key: str) -> str:
+    f = _settings.BY_KEY[key]
+    return f"✅ {f.label}: <b>{_settings.display(key)}</b>"
+
+
+def edit_error(user, key: str, reason: str) -> str:
+    return f"⚠️ {reason}\n\n" + edit_prompt(user, key)
+
+
+EDIT_CANCELLED = "Отменено – ничего не меняли."
+
+
+def wizard_prompt(user, step: int, key: str, current) -> str:
+    f = _settings.BY_KEY[key]
+    total = len(_settings.WIZARD_KEYS)
+    hint = f"\nПример: <i>{_html.escape(f.hint)}</i>" if f.hint else ""
+    clear = " «-» – убрать." if f.clearable else ""
+    return (
+        f"{_mention(user)}, 🆕 <b>Новое мероприятие</b> · шаг {step}/{total}\n\n"
+        f"<b>{f.label}</b>\n"
+        f"Сейчас: {_settings.display(key, current)}{hint}\n\n"
+        "Ответь на это сообщение новым значением.\n"
+        f"«.» – оставить как есть.{clear} /cancel – выйти."
+    )
+
+
+def wizard_preview(values: dict, paid_now: int) -> str:
+    def v(k):
+        return _settings.display(k, values[k])
+    map_part = " · 🔗 карта" if values.get("map") else ""
+    warn = ""
+    if paid_now:
+        warn = (
+            f"\n⚠️ Сейчас в боте <b>{paid_now}</b> оплативших прошлого мероприятия – "
+            "«Запустить продажи» сбросит их брони и билеты (люди в базе останутся).\n"
+        )
+    return (
+        "🆕 <b>Проверь новое мероприятие</b>\n\n"
+        f"🎤 <b>{values['title']}</b>\n"
+        f"📅 {v('date')}, начало {v('time')} · сбор {v('doors')}\n"
+        f"📍 {values['location']}{map_part}\n"
+        f"{_prices_summary(values)}\n"
+        f"{warn}\n"
+        "🚀 <b>Запустить продажи</b> – сохранить, сбросить прошлые брони, "
+        "открыть регистрацию.\n"
+        "💾 <b>Только сохранить</b> – поправить данные, продажи не трогать."
+    )
+
+
+def event_launched() -> str:
+    return (
+        "🚀 <b>Продажи открыты!</b>\n\n"
+        "Новые гости на /start сейчас видят анонс, собранный из данных мероприятия "
+        "(посмотреть: /preview).\n\n"
+        "Дальше по желанию:\n"
+        "1️⃣ Своя афиша: пришли пост с картинкой в группу и <b>ответь</b> на него "
+        "/set_announce\n"
+        "2️⃣ Реквизиты и QR для оплаты: /event → 💳 Реквизиты и QR\n"
+        "3️⃣ Рассылка по базе: ответь на пост /announce → «🧪 Только мне» → «📣 Всем»"
+    )
+
+
+def event_saved() -> str:
+    return "💾 Сохранено. Продажи и регистрации не трогали. Карточка: /event"
+
+
+def set_usage() -> str:
+    lines = [
+        "⚡️ <b>Быстрая правка</b>: <code>/set поле значение</code>",
+        "Например: <code>/set price_vnd 150к</code> · <code>/set date 22.12</code>",
+        "Для картинок (QR, меню) – ответь на фото: <code>/set qr_vnd</code>",
+        "",
+    ]
+    for section, title in _settings.SECTIONS.items():
+        lines.append(f"<b>{title}</b>")
+        for f in _settings.FIELDS:
+            if f.section == section:
+                lines.append(f"<code>{f.key}</code> – {f.label}: {_settings.display(f.key)}")
+        lines.append("")
+    lines.append("Удобнее кнопками: /event")
+    return "\n".join(lines)
+
+
+def set_unknown(key: str) -> str:
+    return f"Нет поля <code>{_html.escape(key)}</code>. Список полей: /set"
+
+
+PREVIEW_NOTE = (
+    "👀 Так новые гости видят бота на /start (кнопки регистрации здесь нет – "
+    "проверить целиком можно в личке с ботом)."
+)
